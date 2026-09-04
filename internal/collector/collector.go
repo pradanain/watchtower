@@ -15,19 +15,33 @@ import (
 
 const cacheDuration = 8 * time.Second
 
-var allowedServices = []struct {
+type componentSpec struct {
 	container string
 	friendly  string
-}{
-	{container: "seafile-app", friendly: "Seafile"},
-	{container: "seafile-mysql", friendly: "Seafile · MariaDB"},
-	{container: "seafile-redis", friendly: "Seafile · Redis"},
-	{container: "seafile-memcached", friendly: "Seafile · Memcached"},
-	{container: "vaultwarden", friendly: "Vaultwarden"},
-	{container: "uptime-kuma", friendly: "Uptime Kuma"},
-	{container: "traefik", friendly: "Traefik"},
-	{container: "cloudflared", friendly: "Cloudflared"},
-	{container: "portofolio", friendly: "Portofolio"},
+	required  bool
+}
+
+type stackSpec struct {
+	friendly   string
+	components []componentSpec
+}
+
+var allowedStacks = []stackSpec{
+	{friendly: "Drive", components: []componentSpec{
+		{container: "seafile-app", friendly: "Seafile App", required: true},
+		{container: "seafile-mysql", friendly: "MariaDB", required: true},
+		{container: "seafile-redis", friendly: "Redis", required: true},
+		{container: "seafile-memcached", friendly: "Memcached", required: false},
+	}},
+	{friendly: "Portofolio", components: []componentSpec{{container: "portofolio", friendly: "Portofolio", required: true}}},
+	{friendly: "Traefik", components: []componentSpec{{container: "traefik", friendly: "Traefik", required: true}}},
+	{friendly: "Cloudflared", components: []componentSpec{{container: "cloudflared", friendly: "Cloudflared", required: true}}},
+	{friendly: "Watchtower", components: []componentSpec{
+		{container: "watchtower-web", friendly: "Web", required: true},
+		{container: "watchtower-collector", friendly: "Collector", required: true},
+		{container: "watchtower-monitor", friendly: "Monitor", required: true},
+	}},
+	{friendly: "Uptime Kuma", components: []componentSpec{{container: "uptime-kuma", friendly: "Uptime Kuma", required: true}}},
 }
 
 type Metadata struct {
@@ -88,64 +102,143 @@ func (c *Collector) collect(ctx context.Context) (model.Snapshot, error) {
 		}
 	}
 
-	services := make([]model.Service, len(allowedServices))
+	collectedStacks := make([][]collectedComponent, len(allowedStacks))
+	stacks := make([]model.Stack, len(allowedStacks))
 	var wg sync.WaitGroup
-	for i, allowed := range allowedServices {
-		services[i] = model.Service{Name: allowed.friendly, State: "missing", Health: "unavailable"}
-		container, ok := byName[allowed.container]
-		if !ok {
-			continue
+	for stackIndex, spec := range allowedStacks {
+		components := make([]collectedComponent, len(spec.components))
+		collectedStacks[stackIndex] = components
+		for componentIndex, component := range spec.components {
+			components[componentIndex] = collectedComponent{spec: component, state: "missing", health: "unavailable"}
+			container, ok := byName[component.container]
+			if !ok {
+				continue
+			}
+			wg.Add(1)
+			go func(targetStack, targetComponent int, item dockerContainer) {
+				defer wg.Done()
+				componentSpec := allowedStacks[targetStack].components[targetComponent]
+				collectedStacks[targetStack][targetComponent] = c.collectComponent(ctx, componentSpec, item)
+			}(stackIndex, componentIndex, container)
 		}
-		wg.Add(1)
-		go func(index int, item dockerContainer) {
-			defer wg.Done()
-			services[index] = c.collectService(ctx, allowedServices[index].friendly, item)
-		}(i, container)
 	}
 	wg.Wait()
+	for stackIndex, spec := range allowedStacks {
+		stacks[stackIndex] = aggregateStack(spec.friendly, collectedStacks[stackIndex])
+	}
 
 	system, hostErr := collectHost(c.paths)
 	if hostErr != nil {
 		c.log.Warn("host metrics partially unavailable", "error", hostErr)
 	}
 	system.MemoryType = c.metadata.MemoryType
+	system.CPUThermalState = thermalState(system.CPUTemperature)
 	snapshot := model.Snapshot{
 		System: system,
 		Storage: []model.Storage{
-			collectStorage("System", c.metadata.SystemStorage, "/", "/host/root"),
-			collectStorage("Storage", c.metadata.StorageStorage, "/storage", "/host/storage"),
-			collectStorage("Backup", c.metadata.BackupStorage, "/backup", "/host/backup"),
+			collectStorage("System", c.metadata.SystemStorage, "/host/root"),
+			collectStorage("Storage", c.metadata.StorageStorage, "/host/storage"),
+			collectStorage("Backup", c.metadata.BackupStorage, "/host/backup"),
 		},
-		Services: services,
+		Stacks: stacks,
 	}
 	return snapshot, nil
 }
 
-func (c *Collector) collectService(ctx context.Context, friendly string, container dockerContainer) model.Service {
-	service := model.Service{Name: friendly, State: normalizeState(container.State), Health: "unavailable"}
+type collectedComponent struct {
+	spec        componentSpec
+	state       string
+	health      string
+	cpuPercent  *float64
+	memoryBytes *uint64
+}
+
+func (c *Collector) collectComponent(ctx context.Context, spec componentSpec, container dockerContainer) collectedComponent {
+	component := collectedComponent{spec: spec, state: normalizeState(container.State), health: "unavailable"}
 	inspect, err := c.docker.inspect(ctx, container.ID)
 	if err != nil {
-		c.log.Warn("service inspect failed", "service", friendly, "error", err)
-		return service
+		c.log.Warn("component inspect failed", "component", spec.friendly, "error", err)
+		return component
 	}
-	service.State = normalizeState(inspect.State.Status)
+	component.state = normalizeState(inspect.State.Status)
 	if inspect.State.Health == nil {
-		service.Health = "not configured"
+		component.health = "not configured"
 	} else {
-		service.Health = normalizeHealth(inspect.State.Health.Status)
+		component.health = normalizeHealth(inspect.State.Health.Status)
 	}
 	if inspect.State.Running {
 		stats, statsErr := c.docker.stats(ctx, container.ID)
 		if statsErr != nil {
-			c.log.Warn("service stats failed", "service", friendly, "error", statsErr)
-			return service
+			c.log.Warn("component stats failed", "component", spec.friendly, "error", statsErr)
+			return component
 		}
-		cpu, memory, memoryPercent := statsValues(stats)
-		service.CPUPercent = &cpu
-		service.MemoryBytes = &memory
-		service.MemoryPercent = &memoryPercent
+		cpu, memory, _ := statsValues(stats)
+		component.cpuPercent = &cpu
+		component.memoryBytes = &memory
 	}
-	return service
+	return component
+}
+
+func aggregateStack(name string, components []collectedComponent) model.Stack {
+	stack := model.Stack{Name: name, Status: "Down"}
+	if len(components) > 1 {
+		stack.Components = make([]model.StackComponent, 0, len(components))
+	}
+	var cpu float64
+	var memory uint64
+	hasCPU, hasMemory := false, false
+	degraded, down := false, false
+	for _, component := range components {
+		status := componentStatus(component.state, component.health)
+		if len(components) > 1 {
+			stack.Components = append(stack.Components, model.StackComponent{Name: component.spec.friendly, Status: status})
+		}
+		if component.cpuPercent != nil {
+			cpu += *component.cpuPercent
+			hasCPU = true
+		}
+		if component.memoryBytes != nil {
+			memory += *component.memoryBytes
+			hasMemory = true
+		}
+		if component.spec.required && status == "Down" {
+			down = true
+		} else if status == "Down" || status == "Unhealthy" || status == "Degraded" {
+			degraded = true
+		}
+	}
+	if hasCPU {
+		stack.CPUPercent = &cpu
+	}
+	if hasMemory {
+		stack.MemoryBytes = &memory
+	}
+	if len(components) == 1 {
+		stack.Status = componentStatus(components[0].state, components[0].health)
+	} else if down {
+		stack.Status = "Down"
+	} else if degraded {
+		stack.Status = "Degraded"
+	} else {
+		stack.Status = "Healthy"
+	}
+	return stack
+}
+
+func componentStatus(state, health string) string {
+	if state != "running" {
+		return "Down"
+	}
+	switch health {
+	case "healthy":
+		return "Healthy"
+	case "unhealthy":
+		return "Unhealthy"
+	case "starting":
+		return "Degraded"
+	default:
+		return "Running"
+	}
 }
 
 func normalizeState(state string) string {

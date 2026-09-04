@@ -1,21 +1,22 @@
 package model
 
 type Snapshot struct {
-	System   System    `json:"system"`
-	Storage  []Storage `json:"storage"`
-	Services []Service `json:"services"`
+	System  System    `json:"system"`
+	Storage []Storage `json:"storage"`
+	Stacks  []Stack   `json:"stacks"`
 }
 
 type System struct {
-	UptimeSeconds  float64     `json:"uptime_seconds"`
-	CPUPercent     *float64    `json:"cpu_percent"`
-	CPUTemperature *float64    `json:"cpu_temperature_c"`
-	CPUModel       string      `json:"cpu_model"`
-	CPUCores       int         `json:"cpu_cores"`
-	CPUThreads     int         `json:"cpu_threads"`
-	Load           LoadAverage `json:"load_average"`
-	Memory         Memory      `json:"memory"`
-	MemoryType     string      `json:"memory_type"`
+	UptimeSeconds   float64     `json:"uptime_seconds"`
+	CPUPercent      *float64    `json:"cpu_percent"`
+	CPUTemperature  *float64    `json:"cpu_temperature_c"`
+	CPUThermalState string      `json:"cpu_thermal_state"`
+	CPUModel        string      `json:"cpu_model"`
+	CPUCores        int         `json:"cpu_cores"`
+	CPUThreads      int         `json:"cpu_threads"`
+	Load            LoadAverage `json:"load_average"`
+	Memory          Memory      `json:"memory"`
+	MemoryType      string      `json:"memory_type"`
 }
 
 type LoadAverage struct {
@@ -33,7 +34,6 @@ type Memory struct {
 type Storage struct {
 	Name       string  `json:"name"`
 	Hardware   string  `json:"hardware"`
-	MountPoint string  `json:"mount_point"`
 	TotalBytes uint64  `json:"total_bytes"`
 	UsedBytes  uint64  `json:"used_bytes"`
 	Percent    float64 `json:"percent"`
@@ -71,11 +71,15 @@ type Incident struct {
 	Status          string  `json:"status"`
 }
 
-type Service struct {
-	Name          string   `json:"name"`
-	State         string   `json:"state"`
-	Health        string   `json:"health"`
-	CPUPercent    *float64 `json:"cpu_percent"`
-	MemoryBytes   *uint64  `json:"memory_bytes"`
-	MemoryPercent *float64 `json:"memory_percent"`
+type Stack struct {
+	Name        string           `json:"name"`
+	Status      string           `json:"status"`
+	CPUPercent  *float64         `json:"cpu_percent"`
+	MemoryBytes *uint64          `json:"memory_bytes"`
+	Components  []StackComponent `json:"components,omitempty"`
+}
+
+type StackComponent struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
 }

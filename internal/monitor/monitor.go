@@ -40,8 +40,7 @@ type Target struct {
 
 var DefaultTargets = []Target{
 	{ID: "portofolio", Name: "Portofolio", URL: "https://pradanain.id", Method: http.MethodGet},
-	{ID: "seafile", Name: "Seafile", URL: "https://drive.pradanain.id/api2/ping/", Method: http.MethodGet},
-	{ID: "vaultwarden", Name: "Vaultwarden", URL: "https://vault.pradanain.id", Method: http.MethodGet},
+	{ID: "seafile", Name: "Drive", URL: "https://drive.pradanain.id/api2/ping/", Method: http.MethodGet},
 	{ID: "watchtower", Name: "Watchtower", URL: "https://watchtower.pradanain.id", Method: http.MethodGet},
 }
 

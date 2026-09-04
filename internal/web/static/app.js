@@ -1,17 +1,21 @@
 "use strict";
 
 const POLL_MS = 8000;
+const PARTIAL_24H_MIN_SECONDS = 60 * 60;
+const CRITICAL_STACKS = new Set(["Drive", "Portofolio", "Watchtower"]);
 const allowedStates = new Set([
   "operational", "attention", "unavailable", "running", "healthy",
-  "unhealthy", "down", "up", "degraded", "neutral"
+  "unhealthy", "down", "up", "degraded", "neutral", "good", "warm",
+  "hot", "critical"
 ]);
 
 const byId = (id) => document.getElementById(id);
 const text = (id, value) => { byId(id).textContent = value; };
-let currentServices = [];
+let currentStacks = [];
 let currentAvailability = [];
 let snapshotAvailable = false;
 let availabilityAvailable = false;
+const expandedStacks = new Set();
 
 function stateClass(value) {
   const normalized = String(value || "neutral").toLowerCase();
@@ -70,17 +74,22 @@ function statusDot(state) {
   return dot;
 }
 
-function dockerStatus(service) {
-  if (service.state !== "running") return { label: "Down", state: "down" };
-  if (service.health === "healthy") return { label: "Healthy", state: "healthy" };
-  if (service.health === "unhealthy") return { label: "Unhealthy", state: "unhealthy" };
-  return { label: "Running", state: "running" };
+function appendStatus(cell, label, state) {
+  const status = document.createElement("span");
+  status.className = "status-cell";
+  status.append(statusDot(state));
+  const copy = document.createElement("span");
+  copy.textContent = label;
+  status.append(copy);
+  cell.append(status);
 }
 
 function renderOverall() {
-  const dockerProblem = currentServices.some((service) => ["Down", "Unhealthy"].includes(dockerStatus(service).label));
-  const endpointProblem = currentAvailability.some((target) => target.status === "Down");
-  const attention = currentAvailability.some((target) => target.status === "Degraded");
+  const criticalStacks = currentStacks.filter((stack) => CRITICAL_STACKS.has(stack.name));
+  const stackDown = criticalStacks.some((stack) => ["Down", "Unhealthy"].includes(stack.status));
+  const stackAttention = criticalStacks.some((stack) => stack.status === "Degraded");
+  const endpointDown = currentAvailability.some((target) => target.status === "Down");
+  const endpointAttention = currentAvailability.some((target) => target.status === "Degraded");
   let state = "operational";
   let message = "All systems operational";
   if (!snapshotAvailable && !availabilityAvailable) {
@@ -89,12 +98,12 @@ function renderOverall() {
   } else if (!snapshotAvailable || !availabilityAvailable) {
     state = "attention";
     message = "Monitoring data partial";
-  } else if (dockerProblem || endpointProblem) {
+  } else if (stackDown || endpointDown) {
     state = "unavailable";
     message = "Service unavailable";
-  } else if (attention) {
+  } else if (stackAttention || endpointAttention) {
     state = "attention";
-    message = "Endpoint verification pending";
+    message = "Attention required";
   }
   byId("overall-dot").className = `status-dot ${state}`;
   text("overall-message", message);
@@ -102,9 +111,13 @@ function renderOverall() {
 
 function renderSystem(system) {
   const cpuSpec = system.cpu_cores > 0 && system.cpu_threads > 0 ? `${system.cpu_cores}C / ${system.cpu_threads}T` : "Core topology unavailable";
-  text("cpu-model", system.cpu_model || "CPU identity unavailable");
-  text("cpu-value", `${formatPercent(system.cpu_percent)} · ${cpuSpec}`);
+  text("cpu-value", formatPercent(system.cpu_percent));
+  text("cpu-detail", `${system.cpu_model || "CPU identity unavailable"} · ${cpuSpec}`);
   text("temperature-value", formatTemp(system.cpu_temperature_c));
+  const thermal = system.cpu_thermal_state || "Unavailable";
+  const thermalNode = byId("temperature-state");
+  thermalNode.textContent = thermal;
+  thermalNode.className = `thermal-state ${stateClass(thermal)}`;
   text("memory-value", formatPercent(system.memory?.percent));
   const memoryType = system.memory_type || "Memory type unavailable";
   text("memory-detail", `${formatBytes(system.memory?.used_bytes)} / ${formatBytes(system.memory?.total_bytes)} · ${memoryType}`);
@@ -119,90 +132,156 @@ function renderStorage(items) {
   for (const item of items) {
     const card = document.createElement("article");
     card.className = "storage-card";
-
     const top = document.createElement("div");
     top.className = "storage-top";
     const name = document.createElement("span");
     name.className = "storage-name";
     name.textContent = item.name;
-    const percent = document.createElement("span");
+    const percent = document.createElement("strong");
     percent.className = "storage-percent";
     percent.textContent = formatPercent(item.percent);
     top.append(name, percent);
-
     const hardware = document.createElement("span");
     hardware.className = "storage-hardware";
     hardware.textContent = item.hardware || "Hardware identity unavailable";
-    const mount = document.createElement("span");
-    mount.className = "storage-mount";
-    mount.textContent = item.mount_point || "—";
-
     const progress = document.createElement("progress");
     progress.max = 100;
     progress.value = Math.max(0, Math.min(100, item.percent || 0));
-    progress.setAttribute("aria-label", `${item.name} used capacity`);
-
+    progress.setAttribute("aria-label", `${item.name}: ${formatPercent(item.percent)} used`);
     const detail = document.createElement("div");
     detail.className = "storage-detail";
     detail.textContent = `${formatBytes(item.used_bytes)} / ${formatBytes(item.total_bytes)}`;
-    card.append(top, hardware, mount, progress, detail);
+    card.append(top, hardware, progress, detail);
     grid.append(card);
   }
 }
 
-function endpointForService(name) {
+function endpointForStack(name) {
   return currentAvailability.find((target) => target.name === name);
 }
 
-function appendStatus(cell, label, state) {
-  const status = document.createElement("span");
-  status.className = "status-cell";
-  status.append(statusDot(state));
-  const copy = document.createElement("span");
-  copy.textContent = label;
-  status.append(copy);
-  cell.append(status);
+function setCellLabel(cell, label) {
+  cell.dataset.label = label;
+  return cell;
 }
 
-function renderServices(services) {
-  currentServices = services;
-  const body = byId("services-body");
+function renderStacks(stacks) {
+  currentStacks = Array.isArray(stacks) ? stacks : [];
+  const body = byId("stacks-body");
   body.replaceChildren();
-  for (const service of services) {
+  currentStacks.forEach((stack, index) => {
+    const components = Array.isArray(stack.components) ? stack.components : [];
+    const expandable = components.length > 0;
     const row = document.createElement("tr");
-    const nameCell = document.createElement("td");
-    nameCell.className = "service-name";
-    nameCell.textContent = service.name;
-
-    const statusCell = document.createElement("td");
-    const status = dockerStatus(service);
-    appendStatus(statusCell, status.label, status.state);
-
-    const endpointCell = document.createElement("td");
-    const endpoint = endpointForService(service.name);
+    row.className = "stack-row";
+    const nameCell = setCellLabel(document.createElement("td"), "Stack");
+    nameCell.classList.add("stack-name");
+    if (expandable) {
+      const detailID = `stack-detail-${index}`;
+      const toggle = document.createElement("button");
+      toggle.className = "stack-toggle";
+      toggle.type = "button";
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.setAttribute("aria-controls", detailID);
+      const label = document.createElement("span");
+      label.textContent = stack.name;
+      const chevron = document.createElement("span");
+      chevron.className = "chevron";
+      chevron.textContent = "⌄";
+      chevron.setAttribute("aria-hidden", "true");
+      toggle.append(label, chevron);
+      nameCell.append(toggle);
+      toggle.addEventListener("click", () => {
+        const detail = byId(detailID);
+        const expanded = toggle.getAttribute("aria-expanded") === "true";
+        toggle.setAttribute("aria-expanded", String(!expanded));
+        detail.hidden = expanded;
+        if (expanded) expandedStacks.delete(stack.name);
+        else expandedStacks.add(stack.name);
+      });
+    } else {
+      nameCell.textContent = stack.name;
+    }
+    const statusCell = setCellLabel(document.createElement("td"), "Status");
+    appendStatus(statusCell, stack.status, stack.status);
+    const endpointCell = setCellLabel(document.createElement("td"), "Endpoint");
+    const endpoint = endpointForStack(stack.name);
     if (endpoint) appendStatus(endpointCell, endpoint.status, endpoint.status);
     else endpointCell.textContent = "—";
-
-    const cpu = document.createElement("td");
-    cpu.className = "number-cell";
-    cpu.textContent = formatPercent(service.cpu_percent);
-    const memory = document.createElement("td");
-    memory.className = "number-cell";
-    memory.textContent = service.memory_bytes === null ? "Unavailable" : formatBytes(service.memory_bytes);
+    const cpu = setCellLabel(document.createElement("td"), "CPU");
+    cpu.classList.add("number-cell");
+    cpu.textContent = formatPercent(stack.cpu_percent);
+    const memory = setCellLabel(document.createElement("td"), "Memory");
+    memory.classList.add("number-cell");
+    memory.textContent = stack.memory_bytes === null ? "Unavailable" : formatBytes(stack.memory_bytes);
     row.append(nameCell, statusCell, endpointCell, cpu, memory);
     body.append(row);
+
+    if (expandable) {
+      const detailRow = document.createElement("tr");
+      detailRow.className = "stack-detail-row";
+      detailRow.id = `stack-detail-${index}`;
+      detailRow.hidden = !expandedStacks.has(stack.name);
+      const toggle = nameCell.querySelector(".stack-toggle");
+      toggle.setAttribute("aria-expanded", String(expandedStacks.has(stack.name)));
+      const detailCell = document.createElement("td");
+      detailCell.colSpan = 5;
+      const list = document.createElement("ul");
+      list.className = "component-list";
+      for (const component of components) {
+        const item = document.createElement("li");
+        const componentName = document.createElement("span");
+        componentName.textContent = component.name;
+        const componentStatus = document.createElement("span");
+        appendStatus(componentStatus, component.status, component.status);
+        item.append(componentName, componentStatus);
+        list.append(item);
+      }
+      detailCell.append(list);
+      detailRow.append(detailCell);
+      body.append(detailRow);
+    }
+  });
+  if (currentStacks.length === 0) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 5;
+    cell.className = "empty-row";
+    cell.textContent = "No stack metrics available";
+    row.append(cell);
+    body.append(row);
+  }
+  renderStackSummary();
+  renderOverall();
+}
+
+function renderStackSummary() {
+  const summary = byId("stack-summary");
+  summary.replaceChildren();
+  for (const name of CRITICAL_STACKS) {
+    const stack = currentStacks.find((item) => item.name === name);
+    const item = document.createElement("article");
+    item.className = "stack-summary-item";
+    const label = document.createElement("strong");
+    label.textContent = name;
+    const state = document.createElement("span");
+    appendStatus(state, stack?.status || "Unavailable", stack?.status || "Unavailable");
+    item.append(label, state);
+    summary.append(item);
   }
 }
 
-function uptimeCell(windowData) {
-  const cell = document.createElement("td");
-  cell.className = "uptime-cell number-cell";
+function uptimeCell(windowData, windowName) {
+  const cell = setCellLabel(document.createElement("td"), windowName);
+  cell.classList.add("uptime-cell", "number-cell");
   const value = document.createElement("span");
-  value.textContent = formatUptimePercent(windowData?.percent);
+  const observed = Number(windowData?.observed_seconds || 0);
+  const showPartial24H = windowName === "24h" && observed >= PARTIAL_24H_MIN_SECONDS;
+  value.textContent = windowData?.complete || showPartial24H ? formatUptimePercent(windowData?.percent) : "Collecting";
   cell.append(value);
-  if (windowData?.percent !== null && !windowData?.complete) {
+  if (!windowData?.complete && observed > 0) {
     const coverage = document.createElement("small");
-    coverage.textContent = `${formatDuration(windowData.observed_seconds)} observed`;
+    coverage.textContent = `${formatDuration(observed)} observed`;
     cell.append(coverage);
   }
   return cell;
@@ -214,16 +293,16 @@ function renderAvailability(snapshot) {
   body.replaceChildren();
   for (const target of currentAvailability) {
     const row = document.createElement("tr");
-    const name = document.createElement("td");
-    name.className = "service-name";
+    const name = setCellLabel(document.createElement("td"), "Service");
+    name.classList.add("service-name");
     name.textContent = target.name;
-    const status = document.createElement("td");
+    const status = setCellLabel(document.createElement("td"), "Status");
     appendStatus(status, target.status, target.status);
     if (target.status_code !== null) status.title = `Latest HTTP status: ${target.status_code}`;
-    const latency = document.createElement("td");
-    latency.className = "number-cell";
+    const latency = setCellLabel(document.createElement("td"), "Latency");
+    latency.classList.add("number-cell");
     latency.textContent = typeof target.latency_ms === "number" ? `${target.latency_ms} ms` : "—";
-    row.append(name, status, latency, uptimeCell(target.uptime_24h), uptimeCell(target.uptime_7d), uptimeCell(target.uptime_30d));
+    row.append(name, status, latency, uptimeCell(target.uptime_24h, "24h"), uptimeCell(target.uptime_7d, "7d"), uptimeCell(target.uptime_30d, "30d"));
     body.append(row);
   }
   if (currentAvailability.length === 0) {
@@ -236,8 +315,7 @@ function renderAvailability(snapshot) {
     body.append(row);
   }
   renderIncidents(snapshot.incidents || []);
-  renderServices(currentServices);
-  renderOverall();
+  renderStacks(currentStacks);
   const generated = new Date(snapshot.generated_at);
   text("availability-freshness", Number.isNaN(generated.getTime()) ? "Probe data available" : `Probe data ${generated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`);
 }
@@ -257,19 +335,50 @@ function renderIncidents(incidents) {
   }
   for (const incident of incidents) {
     const row = document.createElement("tr");
-    const name = document.createElement("td");
-    name.className = "service-name";
+    const name = setCellLabel(document.createElement("td"), "Service");
+    name.classList.add("service-name");
     name.textContent = incident.name;
-    const started = document.createElement("td");
+    const started = setCellLabel(document.createElement("td"), "Started");
     started.textContent = formatDate(incident.started_at);
-    const duration = document.createElement("td");
+    const duration = setCellLabel(document.createElement("td"), "Duration");
     const liveDuration = incident.status === "ongoing" ? Math.max(0, (Date.now() - new Date(incident.started_at).getTime()) / 1000) : incident.duration_seconds;
     duration.textContent = formatDuration(liveDuration);
-    const recovery = document.createElement("td");
+    const recovery = setCellLabel(document.createElement("td"), "Recovery");
     recovery.textContent = incident.status === "ongoing" ? "Ongoing" : formatDate(incident.recovered_at);
     row.append(name, started, duration, recovery);
     body.append(row);
   }
+}
+
+function activateTab(button, updateHash = true) {
+  for (const tab of document.querySelectorAll('[role="tab"]')) {
+    const selected = tab === button;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    byId(tab.getAttribute("aria-controls")).hidden = !selected;
+  }
+  if (updateHash) history.replaceState(null, "", `#${button.dataset.tab}`);
+}
+
+function configureTabs() {
+  const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => activateTab(tab));
+    tab.addEventListener("keydown", (event) => {
+      let next = index;
+      if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+      else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = tabs.length - 1;
+      else return;
+      event.preventDefault();
+      tabs[next].focus();
+      activateTab(tabs[next]);
+    });
+  });
+  const requested = location.hash.slice(1);
+  const initial = tabs.find((tab) => tab.dataset.tab === requested);
+  if (initial) activateTab(initial, false);
 }
 
 async function fetchJSON(path) {
@@ -286,18 +395,14 @@ async function refresh() {
     const snapshot = results[0].value;
     renderSystem(snapshot.system);
     renderStorage(snapshot.storage);
-    renderServices(snapshot.services);
+    renderStacks(snapshot.stacks);
     const updated = new Date();
     text("freshness", `Updated ${updated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`);
   }
   if (results[1].status === "fulfilled") renderAvailability(results[1].value);
-  if (results.every((result) => result.status === "fulfilled")) {
-    text("connection-state", "Connected");
-  } else {
-    text("connection-state", "Partial data unavailable");
-  }
   renderOverall();
 }
 
+configureTabs();
 refresh();
 window.setInterval(refresh, POLL_MS);

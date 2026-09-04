@@ -3,15 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Watchtower homelab status dashboard">
+  <meta name="description" content="Watchtower public read-only homelab monitoring dashboard">
   <title>Watchtower</title>
-  <link rel="stylesheet" href="/styles.css?v=20260905-1">
-  <script src="/app.js?v=20260905-1" defer></script>
+  <link rel="icon" type="image/png" href="/favicon.png?v=20260905-2">
+  <link rel="stylesheet" href="/styles.css?v=20260905-2">
+  <script src="/app.js?v=20260905-3" defer></script>
 </head>
 <body>
   <header class="site-header">
-    <div>
-      <p class="eyebrow">HOMELAB OVERVIEW</p>
+    <div class="brand">
+      <p class="eyebrow">HOMELAB MONITORING</p>
       <h1>Watchtower</h1>
       <p class="subtitle">Lenovo IdeaCentre AIO 520-22IKU</p>
     </div>
@@ -25,143 +26,101 @@
   </header>
 
   <main>
-    <section aria-labelledby="system-title">
-      <div class="section-heading">
-        <div>
-          <p class="eyebrow">HOST</p>
-          <h2 id="system-title">System summary</h2>
-        </div>
-        <p class="freshness" id="freshness">Waiting for first snapshot</p>
-      </div>
-      <div class="summary-grid">
-        <article class="metric-card">
-          <span class="metric-label">CPU</span>
-          <span class="hardware-detail" id="cpu-model">Intel Core i3-7020U</span>
-          <strong class="metric-value" id="cpu-value">—</strong>
-        </article>
-        <article class="metric-card">
-          <span class="metric-label">Temperature</span>
-          <strong class="metric-value" id="temperature-value">—</strong>
-          <span class="metric-detail">CPU package</span>
-        </article>
-        <article class="metric-card">
-          <span class="metric-label">Memory</span>
-          <strong class="metric-value" id="memory-value">—</strong>
-          <span class="metric-detail" id="memory-detail">—</span>
-        </article>
-        <article class="metric-card">
-          <span class="metric-label">Uptime / Load</span>
-          <strong class="metric-value metric-value-small" id="uptime-value">—</strong>
-          <span class="metric-detail" id="load-value">Load —</span>
-        </article>
-      </div>
-    </section>
+    <nav class="tabs" role="tablist" aria-label="Watchtower sections">
+      <button class="tab-button" id="tab-overview" role="tab" aria-selected="true" aria-controls="panel-overview" tabindex="0" data-tab="overview">Overview</button>
+      <button class="tab-button" id="tab-services" role="tab" aria-selected="false" aria-controls="panel-services" tabindex="-1" data-tab="services">Services</button>
+      <button class="tab-button" id="tab-availability" role="tab" aria-selected="false" aria-controls="panel-availability" tabindex="-1" data-tab="availability">Availability</button>
+    </nav>
 
-    <section aria-labelledby="storage-title">
-      <div class="section-heading">
-        <div>
-          <p class="eyebrow">CAPACITY</p>
-          <h2 id="storage-title">Storage</h2>
+    <div class="tab-panel" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
+      <section aria-labelledby="system-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">HOST</p><h2 id="system-title">System summary</h2></div>
+          <p class="freshness" id="freshness">Waiting for first snapshot</p>
         </div>
-      </div>
-      <div class="storage-grid" id="storage-grid" aria-live="polite"></div>
-    </section>
+        <div class="summary-grid">
+          <article class="metric-card">
+            <span class="metric-label">CPU</span>
+            <strong class="metric-value" id="cpu-value">—</strong>
+            <span class="metric-detail metric-nowrap" id="cpu-detail">Intel Core i3-7020U · 2C / 4T</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Temperature</span>
+            <strong class="metric-value" id="temperature-value">—</strong>
+            <span class="metric-detail">CPU package · <strong class="thermal-state neutral" id="temperature-state">Unavailable</strong></span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Memory</span>
+            <strong class="metric-value" id="memory-value">—</strong>
+            <span class="metric-detail" id="memory-detail">—</span>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">Uptime / Load</span>
+            <strong class="metric-value metric-value-small" id="uptime-value">—</strong>
+            <span class="metric-detail" id="load-value">Load —</span>
+          </article>
+        </div>
+      </section>
 
-    <section aria-labelledby="services-title">
-      <div class="section-heading">
-        <div>
-          <p class="eyebrow">DOCKER</p>
-          <h2 id="services-title">Services</h2>
-        </div>
-      </div>
-      <div class="table-shell">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Service</th>
-              <th scope="col">Status</th>
-              <th scope="col">Endpoint</th>
-              <th scope="col">CPU</th>
-              <th scope="col">Memory</th>
-            </tr>
-          </thead>
-          <tbody id="services-body">
-            <tr><td colspan="5" class="empty-row">Loading service metrics…</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+      <section aria-labelledby="storage-title">
+        <div class="section-heading"><div><p class="eyebrow">CAPACITY</p><h2 id="storage-title">Storage</h2></div></div>
+        <div class="storage-grid" id="storage-grid" aria-live="polite"></div>
+      </section>
 
-    <section aria-labelledby="availability-title">
-      <div class="section-heading">
-        <div>
-          <p class="eyebrow">HTTP / HTTPS</p>
-          <h2 id="availability-title">Availability</h2>
-        </div>
-        <p class="freshness" id="availability-freshness">Waiting for first probe</p>
-      </div>
-      <div class="table-shell availability-shell">
-        <table class="availability-table">
-          <thead>
-            <tr>
-              <th scope="col">Service</th>
-              <th scope="col">Status</th>
-              <th scope="col">Latency</th>
-              <th scope="col">24h</th>
-              <th scope="col">7d</th>
-              <th scope="col">30d</th>
-            </tr>
-          </thead>
-          <tbody id="availability-body">
-            <tr><td colspan="6" class="empty-row">Loading availability…</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+      <section aria-labelledby="stack-summary-title">
+        <div class="section-heading compact-heading"><div><p class="eyebrow">ESSENTIAL SERVICES</p><h2 id="stack-summary-title">Stack health</h2></div></div>
+        <div class="stack-summary" id="stack-summary" aria-live="polite"></div>
+      </section>
 
-    <section aria-labelledby="incidents-title">
-      <div class="section-heading">
-        <div>
-          <p class="eyebrow">LAST 30 DAYS</p>
-          <h2 id="incidents-title">Recent incidents</h2>
-        </div>
-      </div>
-      <div class="table-shell">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Service</th>
-              <th scope="col">Started</th>
-              <th scope="col">Duration</th>
-              <th scope="col">Recovery</th>
-            </tr>
-          </thead>
-          <tbody id="incidents-body">
-            <tr><td colspan="4" class="empty-row">Loading incident history…</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+      <section class="links-panel" aria-labelledby="links-title">
+        <div class="section-heading compact-heading"><div><p class="eyebrow">SHORTCUTS</p><h2 id="links-title">Quick links</h2></div></div>
+        <nav class="quick-links" aria-label="Public services">
+          <a href="https://drive.pradanain.id" rel="noopener noreferrer">Drive <span aria-hidden="true">↗</span></a>
+          <a href="https://pradanain.id" rel="noopener noreferrer">Portofolio <span aria-hidden="true">↗</span></a>
+        </nav>
+      </section>
+    </div>
 
-    <section class="links-panel" aria-labelledby="links-title">
-      <div class="section-heading compact-heading">
-        <div>
-          <p class="eyebrow">SHORTCUTS</p>
-          <h2 id="links-title">Quick links</h2>
+    <div class="tab-panel" id="panel-services" role="tabpanel" aria-labelledby="tab-services" tabindex="0" hidden>
+      <section aria-labelledby="services-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">DOCKER</p><h2 id="services-title">Stacks</h2></div>
+          <p class="freshness">Application-level status</p>
         </div>
-      </div>
-      <nav class="quick-links" aria-label="Public services">
-        <a href="https://drive.pradanain.id" rel="noopener noreferrer">Seafile <span aria-hidden="true">↗</span></a>
-        <a href="https://vaultwarden.pradanain.id" rel="noopener noreferrer">Vaultwarden <span aria-hidden="true">↗</span></a>
-        <a href="https://pradanain.id" rel="noopener noreferrer">Portofolio <span aria-hidden="true">↗</span></a>
-        <a href="https://uptime.pradanain.id" rel="noopener noreferrer">Uptime Kuma <span aria-hidden="true">↗</span></a>
-      </nav>
-    </section>
+        <div class="table-shell">
+          <table class="stacks-table">
+            <thead><tr><th scope="col">Stack</th><th scope="col">Status</th><th scope="col">Endpoint</th><th scope="col">CPU</th><th scope="col">Memory</th></tr></thead>
+            <tbody id="stacks-body"><tr><td colspan="5" class="empty-row">Loading stack metrics…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div class="tab-panel" id="panel-availability" role="tabpanel" aria-labelledby="tab-availability" tabindex="0" hidden>
+      <section aria-labelledby="availability-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">HTTP / HTTPS</p><h2 id="availability-title">Availability</h2></div>
+          <p class="freshness" id="availability-freshness">Waiting for first probe</p>
+        </div>
+        <div class="table-shell availability-shell">
+          <table class="availability-table">
+            <thead><tr><th scope="col">Service</th><th scope="col">Status</th><th scope="col">Latency</th><th scope="col">24h</th><th scope="col">7d</th><th scope="col">30d</th></tr></thead>
+            <tbody id="availability-body"><tr><td colspan="6" class="empty-row">Loading availability…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+      <section aria-labelledby="incidents-title">
+        <div class="section-heading"><div><p class="eyebrow">LAST 30 DAYS</p><h2 id="incidents-title">Recent incidents</h2></div></div>
+        <div class="table-shell">
+          <table class="incidents-table">
+            <thead><tr><th scope="col">Service</th><th scope="col">Started</th><th scope="col">Duration</th><th scope="col">Recovery</th></tr></thead>
+            <tbody id="incidents-body"><tr><td colspan="4" class="empty-row">Loading incident history…</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
   </main>
 
-  <footer>
-    <span>Watchtower · read-only homelab telemetry</span>
-    <span id="connection-state">Connecting…</span>
-  </footer>
+  <footer>© pradanain.id <span aria-hidden="true">●</span> Novanni Indi Pradana</footer>
 </body>
 </html>

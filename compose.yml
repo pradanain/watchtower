@@ -103,7 +103,7 @@ services:
       WATCHTOWER_PROBE_INTERVAL: 60s
       WATCHTOWER_PROBE_TIMEOUT: 10s
       WATCHTOWER_TARGETS_JSON: >-
-        [{"id":"portofolio","name":"Portofolio","url":"https://pradanain.id","method":"GET"},{"id":"seafile","name":"Seafile","url":"https://drive.pradanain.id/api2/ping/","method":"GET"},{"id":"vaultwarden","name":"Vaultwarden","url":"https://vault.pradanain.id","method":"GET"},{"id":"watchtower","name":"Watchtower","url":"https://watchtower.pradanain.id","method":"GET"}]
+        [{"id":"portofolio","name":"Portofolio","url":"https://pradanain.id","method":"GET"},{"id":"seafile","name":"Drive","url":"https://drive.pradanain.id/api2/ping/","method":"GET"},{"id":"watchtower","name":"Watchtower","url":"https://watchtower.pradanain.id","method":"GET"}]
       WATCHTOWER_WEBHOOK_URL: ${WATCHTOWER_WEBHOOK_URL:-}
     volumes:
       - type: bind

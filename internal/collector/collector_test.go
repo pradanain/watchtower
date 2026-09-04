@@ -52,9 +52,9 @@ func TestSnapshotSchemaContainsNoSensitiveFields(t *testing.T) {
 	value := 1.5
 	bytes := uint64(1024)
 	payload, err := json.Marshal(model.Snapshot{
-		System:   model.System{CPUPercent: &value, CPUModel: "Intel Core i3-7020U", CPUCores: 2, CPUThreads: 4, MemoryType: "DDR4"},
-		Storage:  []model.Storage{{Name: "System", Hardware: "NVMe · V-GEN 256 GB", MountPoint: "/", TotalBytes: bytes, UsedBytes: bytes, Percent: value}},
-		Services: []model.Service{{Name: "Example", State: "running", CPUPercent: &value, MemoryBytes: &bytes}},
+		System:  model.System{CPUPercent: &value, CPUThermalState: "Good", CPUModel: "Intel Core i3-7020U", CPUCores: 2, CPUThreads: 4, MemoryType: "DDR4"},
+		Storage: []model.Storage{{Name: "System", Hardware: "M.2 NVMe · V-GEN 256 GB", TotalBytes: bytes, UsedBytes: bytes, Percent: value}},
+		Stacks:  []model.Stack{{Name: "Example", Status: "Running", CPUPercent: &value, MemoryBytes: &bytes}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -75,11 +75,58 @@ func TestSnapshotSchemaContainsNoSensitiveFields(t *testing.T) {
 	if err := json.Unmarshal(payload, &document); err != nil {
 		t.Fatal(err)
 	}
-	assertJSONKeys(t, document, "system", "storage", "services")
-	assertJSONKeys(t, document["system"].(map[string]any), "uptime_seconds", "cpu_percent", "cpu_temperature_c", "cpu_model", "cpu_cores", "cpu_threads", "load_average", "memory", "memory_type")
+	assertJSONKeys(t, document, "system", "storage", "stacks")
+	assertJSONKeys(t, document["system"].(map[string]any), "uptime_seconds", "cpu_percent", "cpu_temperature_c", "cpu_thermal_state", "cpu_model", "cpu_cores", "cpu_threads", "load_average", "memory", "memory_type")
 	assertJSONKeys(t, document["system"].(map[string]any)["memory"].(map[string]any), "total_bytes", "used_bytes", "percent")
-	assertJSONKeys(t, document["storage"].([]any)[0].(map[string]any), "name", "hardware", "mount_point", "total_bytes", "used_bytes", "percent")
-	assertJSONKeys(t, document["services"].([]any)[0].(map[string]any), "name", "state", "health", "cpu_percent", "memory_bytes", "memory_percent")
+	assertJSONKeys(t, document["storage"].([]any)[0].(map[string]any), "name", "hardware", "total_bytes", "used_bytes", "percent")
+	assertJSONKeys(t, document["stacks"].([]any)[0].(map[string]any), "name", "status", "cpu_percent", "memory_bytes")
+}
+
+func TestThermalStateThresholds(t *testing.T) {
+	tests := []struct {
+		value float64
+		want  string
+	}{
+		{69.9, "Good"},
+		{70, "Warm"},
+		{79.9, "Warm"},
+		{80, "Hot"},
+		{89.9, "Hot"},
+		{90, "Critical"},
+	}
+	for _, test := range tests {
+		if got := thermalState(&test.value); got != test.want {
+			t.Errorf("thermalState(%v) = %q, want %q", test.value, got, test.want)
+		}
+	}
+	if got := thermalState(nil); got != "Unavailable" {
+		t.Errorf("thermalState(nil) = %q", got)
+	}
+}
+
+func TestAggregateStackHealthAndMetrics(t *testing.T) {
+	cpuA, cpuB := 1.25, 0.5
+	memoryA, memoryB := uint64(800), uint64(200)
+	components := []collectedComponent{
+		{spec: componentSpec{friendly: "App", required: true}, state: "running", health: "healthy", cpuPercent: &cpuA, memoryBytes: &memoryA},
+		{spec: componentSpec{friendly: "Cache", required: false}, state: "running", health: "not configured", cpuPercent: &cpuB, memoryBytes: &memoryB},
+	}
+	stack := aggregateStack("Drive", components)
+	if stack.Status != "Healthy" || stack.CPUPercent == nil || *stack.CPUPercent != 1.75 || stack.MemoryBytes == nil || *stack.MemoryBytes != 1000 {
+		t.Fatalf("healthy aggregate = %+v", stack)
+	}
+	components[1].state = "exited"
+	if got := aggregateStack("Drive", components).Status; got != "Degraded" {
+		t.Fatalf("optional component failure = %q, want Degraded", got)
+	}
+	components[0].health = "unhealthy"
+	if got := aggregateStack("Drive", components).Status; got != "Degraded" {
+		t.Fatalf("running unhealthy component = %q, want Degraded", got)
+	}
+	components[0].state = "exited"
+	if got := aggregateStack("Drive", components).Status; got != "Down" {
+		t.Fatalf("stopped required component = %q, want Down", got)
+	}
 }
 
 func assertJSONKeys(t *testing.T, object map[string]any, expected ...string) {

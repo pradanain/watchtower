@@ -23,7 +23,7 @@ func TestProxyAndSecurityHeaders(t *testing.T) {
 			t.Fatalf("unexpected collector request: %s", r.URL.String())
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"services":[{"name":"Example","state":"running","health":"healthy"}]}`))
+		_, _ = w.Write([]byte(`{"stacks":[{"name":"Example","status":"Running"}]}`))
 	}))
 	defer collector.Close()
 	monitor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -93,5 +93,16 @@ func TestHTMLDisablesCacheAndVersionsAssets(t *testing.T) {
 	}
 	if !strings.Contains(recorder.Body.String(), "app.js?v=") || !strings.Contains(recorder.Body.String(), "styles.css?v=") {
 		t.Fatal("index does not use versioned static assets")
+	}
+	body := recorder.Body.String()
+	for _, required := range []string{"favicon.png?v=", "Drive", "Portofolio", "© pradanain.id", "Novanni Indi Pradana"} {
+		if !strings.Contains(body, required) {
+			t.Errorf("index is missing %q", required)
+		}
+	}
+	for _, removed := range []string{"Uptime Kuma", "read-only homelab telemetry"} {
+		if strings.Contains(body, removed) {
+			t.Errorf("index unexpectedly contains %q", removed)
+		}
 	}
 }

@@ -136,3 +136,20 @@ func TestParseTargetsRejectsUnsafeConfiguration(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultTargetsUseFriendlyNamesAndExcludeRetiredService(t *testing.T) {
+	targets, err := ParseTargets("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(targets) != 3 {
+		t.Fatalf("default targets = %d, want 3", len(targets))
+	}
+	names := make(map[string]bool, len(targets))
+	for _, target := range targets {
+		names[target.Name] = true
+	}
+	if !names["Drive"] || !names["Portofolio"] || !names["Watchtower"] {
+		t.Fatalf("unexpected default targets: %+v", targets)
+	}
+}

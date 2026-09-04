@@ -42,9 +42,9 @@ func main() {
 			env("WATCHTOWER_SYS_ROOT", "/host/sys"),
 			collector.Metadata{
 				MemoryType:     env("WATCHTOWER_MEMORY_TYPE", "DDR4"),
-				SystemStorage:  env("WATCHTOWER_STORAGE_SYSTEM", "NVMe · V-GEN 256 GB"),
-				StorageStorage: env("WATCHTOWER_STORAGE_DATA", "SSD · Samsung 870 EVO · 2 TB"),
-				BackupStorage:  env("WATCHTOWER_STORAGE_BACKUP", "HDD · WD WD10EZEX · 1 TB"),
+				SystemStorage:  env("WATCHTOWER_STORAGE_SYSTEM", "M.2 NVMe · V-GEN 256 GB"),
+				StorageStorage: env("WATCHTOWER_STORAGE_DATA", "SATA SSD · Samsung 870 EVO 2 TB"),
+				BackupStorage:  env("WATCHTOWER_STORAGE_BACKUP", "HDD · WD WD10EZEX 1 TB"),
 			},
 			logger,
 		).Handler()

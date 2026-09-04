@@ -213,8 +213,30 @@ func readTemperature(path string) *float64 {
 	return &raw
 }
 
-func collectStorage(name, hardware, mountPoint, path string) model.Storage {
-	result := model.Storage{Name: name, Hardware: hardware, MountPoint: mountPoint}
+const (
+	thermalWarmC     = 70.0
+	thermalHotC      = 80.0
+	thermalCriticalC = 90.0
+)
+
+func thermalState(temperature *float64) string {
+	if temperature == nil {
+		return "Unavailable"
+	}
+	switch {
+	case *temperature >= thermalCriticalC:
+		return "Critical"
+	case *temperature >= thermalHotC:
+		return "Hot"
+	case *temperature >= thermalWarmC:
+		return "Warm"
+	default:
+		return "Good"
+	}
+}
+
+func collectStorage(name, hardware, path string) model.Storage {
+	result := model.Storage{Name: name, Hardware: hardware}
 	var stat syscall.Statfs_t
 	if err := syscall.Statfs(path, &stat); err != nil {
 		return result
