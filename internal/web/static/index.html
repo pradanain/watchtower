@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Watchtower homelab status dashboard">
+  <title>Watchtower</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div>
+      <p class="eyebrow">HOMELAB OVERVIEW</p>
+      <h1>Watchtower</h1>
+      <p class="subtitle">Lenovo IdeaCentre AIO 520-22IKU</p>
+    </div>
+    <div class="overall" id="overall" aria-live="polite">
+      <span class="status-dot neutral" id="overall-dot" aria-hidden="true"></span>
+      <div>
+        <span class="overall-label">Overall system status</span>
+        <strong id="overall-message">Loading status…</strong>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section aria-labelledby="system-title">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">HOST</p>
+          <h2 id="system-title">System summary</h2>
+        </div>
+        <p class="freshness" id="freshness">Waiting for first snapshot</p>
+      </div>
+      <div class="summary-grid">
+        <article class="metric-card">
+          <span class="metric-label">CPU</span>
+          <strong class="metric-value" id="cpu-value">—</strong>
+          <span class="metric-detail" id="cpu-detail">Current utilization</span>
+        </article>
+        <article class="metric-card">
+          <span class="metric-label">Temperature</span>
+          <strong class="metric-value" id="temperature-value">—</strong>
+          <span class="metric-detail">CPU package</span>
+        </article>
+        <article class="metric-card">
+          <span class="metric-label">Memory</span>
+          <strong class="metric-value" id="memory-value">—</strong>
+          <span class="metric-detail" id="memory-detail">—</span>
+        </article>
+        <article class="metric-card">
+          <span class="metric-label">Uptime / Load</span>
+          <strong class="metric-value metric-value-small" id="uptime-value">—</strong>
+          <span class="metric-detail" id="load-value">Load —</span>
+        </article>
+      </div>
+      <div class="host-meta">
+        <span id="hostname">Hostname unavailable</span>
+        <span aria-hidden="true">·</span>
+        <span id="os-name">OS unavailable</span>
+        <span aria-hidden="true">·</span>
+        <span id="swap-value">Swap unavailable</span>
+      </div>
+    </section>
+
+    <section aria-labelledby="storage-title">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">CAPACITY</p>
+          <h2 id="storage-title">Storage</h2>
+        </div>
+      </div>
+      <div class="storage-grid" id="storage-grid" aria-live="polite"></div>
+    </section>
+
+    <section aria-labelledby="services-title">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">DOCKER</p>
+          <h2 id="services-title">Services</h2>
+        </div>
+      </div>
+      <div class="table-shell">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Service</th>
+              <th scope="col">Status</th>
+              <th scope="col">Uptime</th>
+              <th scope="col">CPU</th>
+              <th scope="col">Memory</th>
+            </tr>
+          </thead>
+          <tbody id="services-body">
+            <tr><td colspan="5" class="empty-row">Loading service metrics…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="lower-grid">
+      <section aria-labelledby="links-title">
+        <div class="section-heading compact-heading">
+          <div>
+            <p class="eyebrow">SHORTCUTS</p>
+            <h2 id="links-title">Quick links</h2>
+          </div>
+        </div>
+        <nav class="quick-links" aria-label="Homelab services">
+          <a href="https://seafile.pradanain.id" rel="noopener noreferrer">Seafile <span aria-hidden="true">↗</span></a>
+          <a href="https://vaultwarden.pradanain.id" rel="noopener noreferrer">Vaultwarden <span aria-hidden="true">↗</span></a>
+          <a href="https://pradanain.id" rel="noopener noreferrer">Portfolio <span aria-hidden="true">↗</span></a>
+          <a href="https://uptime.pradanain.id" rel="noopener noreferrer">Uptime Kuma <span aria-hidden="true">↗</span></a>
+        </nav>
+      </section>
+
+      <section aria-labelledby="network-title">
+        <div class="section-heading compact-heading">
+          <div>
+            <p class="eyebrow">CONNECTIVITY</p>
+            <h2 id="network-title">Network</h2>
+          </div>
+        </div>
+        <dl class="network-list" id="network-list">
+          <div><dt>Ethernet</dt><dd><span class="status-dot neutral"></span>Loading…</dd></div>
+          <div><dt>Tailscale</dt><dd><span class="status-dot neutral"></span>Loading…</dd></div>
+          <div><dt>Cloudflared</dt><dd><span class="status-dot neutral"></span>Loading…</dd></div>
+        </dl>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <span>Watchtower · read-only homelab telemetry</span>
+    <span id="connection-state">Connecting…</span>
+  </footer>
+</body>
+</html>

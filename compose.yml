@@ -1,0 +1,98 @@
+name: watchtower
+
+services:
+  collector:
+    image: watchtower:local
+    container_name: watchtower-collector
+    restart: unless-stopped
+    user: "0:0"
+    environment:
+      WATCHTOWER_MODE: collector
+      WATCHTOWER_ADDR: :9090
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        read_only: true
+      - type: bind
+        source: /proc
+        target: /host/proc
+        read_only: true
+      - type: bind
+        source: /sys
+        target: /host/sys
+        read_only: true
+      - type: bind
+        source: /etc/os-release
+        target: /host/etc/os-release
+        read_only: true
+      - type: bind
+        source: /
+        target: /host/root
+        read_only: true
+      - type: bind
+        source: /storage
+        target: /host/storage
+        read_only: true
+      - type: bind
+        source: /backup
+        target: /host/backup
+        read_only: true
+    networks:
+      - metrics
+    healthcheck:
+      test: ["CMD", "/watchtower", "healthcheck", "http://127.0.0.1:9090/healthz"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 192m
+    cpus: 0.75
+
+  web:
+    image: watchtower:local
+    container_name: watchtower-web
+    restart: unless-stopped
+    depends_on:
+      collector:
+        condition: service_healthy
+    environment:
+      WATCHTOWER_MODE: web
+      WATCHTOWER_ADDR: :8080
+      WATCHTOWER_COLLECTOR_URL: http://watchtower-collector:9090
+    networks:
+      - metrics
+      - cloudflared
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: cloudflared-net
+      traefik.http.routers.watchtower.entrypoints: web
+      traefik.http.routers.watchtower.rule: "Host(`watchtower.pradanain.id`)"
+      traefik.http.services.watchtower.loadbalancer.server.port: "8080"
+    healthcheck:
+      test: ["CMD", "/watchtower", "healthcheck", "http://127.0.0.1:8080/healthz"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 64m
+    cpus: 0.25
+
+networks:
+  metrics:
+    name: watchtower-metrics
+  cloudflared:
+    name: cloudflared-net
+    external: true
