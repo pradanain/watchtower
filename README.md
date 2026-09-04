@@ -15,7 +15,7 @@ browser -> Cloudflare Access -> Cloudflare Tunnel -> Traefik -> watchtower-web
                                                                                        `-- filesystem telemetry mounts (read-only)
 ```
 
-The collector exposes exactly two `GET` endpoints inside the dedicated Docker network:
+The collector exposes exactly two `GET` endpoints inside the dedicated, Docker-internal network:
 
 - `/healthz`
 - `/snapshot`

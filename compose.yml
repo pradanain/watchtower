@@ -40,6 +40,8 @@ services:
         read_only: true
     networks:
       - metrics
+    labels:
+      traefik.enable: "false"
     healthcheck:
       test: ["CMD", "/watchtower", "healthcheck", "http://127.0.0.1:9090/healthz"]
       interval: 20s
@@ -93,6 +95,7 @@ services:
 networks:
   metrics:
     name: watchtower-metrics
+    internal: true
   cloudflared:
     name: cloudflared-net
     external: true
