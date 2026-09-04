@@ -5,10 +5,13 @@
 *.test
 *.out
 
-# Local configuration and editor files
+# Local configuration, state, and editor files
 .env
 .env.*
 !.env.example
+*.db
+*.db-wal
+*.db-shm
 .idea/
 .vscode/
 *.swp

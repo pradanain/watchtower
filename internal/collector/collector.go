@@ -20,31 +20,40 @@ var allowedServices = []struct {
 	friendly  string
 }{
 	{container: "seafile-app", friendly: "Seafile"},
-	{container: "seafile-mysql", friendly: "Seafile Database"},
-	{container: "seafile-redis", friendly: "Seafile Redis"},
-	{container: "seafile-memcached", friendly: "Seafile Memcached"},
+	{container: "seafile-mysql", friendly: "Seafile · MariaDB"},
+	{container: "seafile-redis", friendly: "Seafile · Redis"},
+	{container: "seafile-memcached", friendly: "Seafile · Memcached"},
 	{container: "vaultwarden", friendly: "Vaultwarden"},
 	{container: "uptime-kuma", friendly: "Uptime Kuma"},
 	{container: "traefik", friendly: "Traefik"},
 	{container: "cloudflared", friendly: "Cloudflared"},
-	{container: "portofolio", friendly: "Portfolio"},
+	{container: "portofolio", friendly: "Portofolio"},
+}
+
+type Metadata struct {
+	MemoryType     string
+	SystemStorage  string
+	StorageStorage string
+	BackupStorage  string
 }
 
 type Collector struct {
-	docker *dockerClient
-	paths  hostPaths
-	log    *slog.Logger
+	docker   *dockerClient
+	paths    hostPaths
+	log      *slog.Logger
+	metadata Metadata
 
 	mu        sync.Mutex
 	snapshot  model.Snapshot
 	expiresAt time.Time
 }
 
-func New(socketPath, procRoot, sysRoot string, logger *slog.Logger) *Collector {
+func New(socketPath, procRoot, sysRoot string, metadata Metadata, logger *slog.Logger) *Collector {
 	return &Collector{
-		docker: newDockerClient(socketPath),
-		paths:  hostPaths{procRoot: procRoot, sysRoot: sysRoot},
-		log:    logger,
+		docker:   newDockerClient(socketPath),
+		paths:    hostPaths{procRoot: procRoot, sysRoot: sysRoot},
+		log:      logger,
+		metadata: metadata,
 	}
 }
 
@@ -99,12 +108,13 @@ func (c *Collector) collect(ctx context.Context) (model.Snapshot, error) {
 	if hostErr != nil {
 		c.log.Warn("host metrics partially unavailable", "error", hostErr)
 	}
+	system.MemoryType = c.metadata.MemoryType
 	snapshot := model.Snapshot{
 		System: system,
 		Storage: []model.Storage{
-			collectStorage("System disk", "/host/root"),
-			collectStorage("Storage", "/host/storage"),
-			collectStorage("Backup", "/host/backup"),
+			collectStorage("System", c.metadata.SystemStorage, "/", "/host/root"),
+			collectStorage("Storage", c.metadata.StorageStorage, "/storage", "/host/storage"),
+			collectStorage("Backup", c.metadata.BackupStorage, "/backup", "/host/backup"),
 		},
 		Services: services,
 	}

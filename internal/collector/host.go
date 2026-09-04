@@ -56,7 +56,61 @@ func collectHost(paths hostPaths) (model.System, error) {
 		}
 	}
 	system.CPUTemperature = readCPUTemperature(paths.sysRoot)
+	system.CPUModel, system.CPUCores, system.CPUThreads = readCPUIdentity(filepath.Join(paths.procRoot, "cpuinfo"))
 	return system, nil
+}
+
+func readCPUIdentity(path string) (string, int, int) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", 0, 0
+	}
+	modelName := ""
+	threads := 0
+	cores := make(map[string]struct{})
+	for _, block := range strings.Split(string(b), "\n\n") {
+		physicalID, coreID := "0", ""
+		isProcessor := false
+		for _, line := range strings.Split(block, "\n") {
+			parts := strings.SplitN(line, ":", 2)
+			if len(parts) != 2 {
+				continue
+			}
+			key, value := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+			switch key {
+			case "processor":
+				isProcessor = true
+			case "model name":
+				if modelName == "" {
+					modelName = cleanCPUModel(value)
+				}
+			case "physical id":
+				physicalID = value
+			case "core id":
+				coreID = value
+			}
+		}
+		if isProcessor {
+			threads++
+			if coreID != "" {
+				cores[physicalID+":"+coreID] = struct{}{}
+			}
+		}
+	}
+	coreCount := len(cores)
+	if coreCount == 0 {
+		coreCount = threads
+	}
+	return modelName, coreCount, threads
+}
+
+func cleanCPUModel(value string) string {
+	replacer := strings.NewReplacer("(R)", "", "(TM)", "", " CPU", "")
+	value = strings.Join(strings.Fields(replacer.Replace(value)), " ")
+	if before, _, ok := strings.Cut(value, " @ "); ok {
+		value = before
+	}
+	return value
 }
 
 func readCPUTimes(path string) (cpuTimes, error) {
@@ -159,8 +213,8 @@ func readTemperature(path string) *float64 {
 	return &raw
 }
 
-func collectStorage(name, path string) model.Storage {
-	result := model.Storage{Name: name}
+func collectStorage(name, hardware, mountPoint, path string) model.Storage {
+	result := model.Storage{Name: name, Hardware: hardware, MountPoint: mountPoint}
 	var stat syscall.Statfs_t
 	if err := syscall.Statfs(path, &stat); err != nil {
 		return result

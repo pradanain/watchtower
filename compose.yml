@@ -60,10 +60,13 @@ services:
     depends_on:
       collector:
         condition: service_healthy
+      monitor:
+        condition: service_healthy
     environment:
       WATCHTOWER_MODE: web
       WATCHTOWER_ADDR: :8080
       WATCHTOWER_COLLECTOR_URL: http://watchtower-collector:9090
+      WATCHTOWER_MONITOR_URL: http://watchtower-monitor:9091
     networks:
       - metrics
       - cloudflared
@@ -88,6 +91,46 @@ services:
     mem_limit: 64m
     cpus: 0.25
 
+  monitor:
+    image: watchtower:local
+    container_name: watchtower-monitor
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      WATCHTOWER_MODE: monitor
+      WATCHTOWER_ADDR: :9091
+      WATCHTOWER_DATABASE_PATH: /data/watchtower.db
+      WATCHTOWER_PROBE_INTERVAL: 60s
+      WATCHTOWER_PROBE_TIMEOUT: 10s
+      WATCHTOWER_TARGETS_JSON: >-
+        [{"id":"portofolio","name":"Portofolio","url":"https://pradanain.id","method":"GET"},{"id":"seafile","name":"Seafile","url":"https://drive.pradanain.id/api2/ping/","method":"GET"},{"id":"vaultwarden","name":"Vaultwarden","url":"https://vault.pradanain.id","method":"GET"},{"id":"watchtower","name":"Watchtower","url":"https://watchtower.pradanain.id","method":"GET"}]
+      WATCHTOWER_WEBHOOK_URL: ${WATCHTOWER_WEBHOOK_URL:-}
+    volumes:
+      - type: bind
+        source: /storage/appdata/watchtower
+        target: /data
+    networks:
+      - metrics
+      - egress
+    labels:
+      traefik.enable: "false"
+    healthcheck:
+      test: ["CMD", "/watchtower", "healthcheck", "http://127.0.0.1:9091/healthz"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 128m
+    cpus: 0.25
+
 networks:
   metrics:
     name: watchtower-metrics
@@ -95,3 +138,5 @@ networks:
   cloudflared:
     name: cloudflared-net
     external: true
+  egress:
+    name: watchtower-egress

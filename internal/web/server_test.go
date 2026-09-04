@@ -11,7 +11,7 @@ import (
 
 func TestNewRejectsCollectorPaths(t *testing.T) {
 	for _, address := range []string{"https://collector:9090", "http://collector:9090/snapshot", "http://user:pass@collector:9090"} {
-		if _, err := New(address, slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil {
+		if _, err := New(address, "http://monitor:9091", slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil {
 			t.Errorf("New(%q) succeeded", address)
 		}
 	}
@@ -26,8 +26,12 @@ func TestProxyAndSecurityHeaders(t *testing.T) {
 		_, _ = w.Write([]byte(`{"services":[{"name":"Example","state":"running","health":"healthy"}]}`))
 	}))
 	defer collector.Close()
+	monitor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"generated_at":"2026-01-01T00:00:00Z","targets":[],"incidents":[]}`))
+	}))
+	defer monitor.Close()
 
-	server, err := New(collector.URL, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	server, err := New(collector.URL, monitor.URL, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,8 +50,10 @@ func TestProxyRejectsUnknownSnapshotFields(t *testing.T) {
 		_, _ = w.Write([]byte(`{"system":{},"environment":["SECRET=value"]}`))
 	}))
 	defer collector.Close()
+	monitor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"targets":[],"incidents":[]}`)) }))
+	defer monitor.Close()
 
-	server, err := New(collector.URL, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	server, err := New(collector.URL, monitor.URL, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +68,7 @@ func TestProxyRejectsUnknownSnapshotFields(t *testing.T) {
 }
 
 func TestWebAPIRoutesAreReadOnly(t *testing.T) {
-	server, err := New("http://collector:9090", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	server, err := New("http://collector:9090", "http://monitor:9091", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,5 +78,20 @@ func TestWebAPIRoutesAreReadOnly(t *testing.T) {
 		if recorder.Code != http.StatusMethodNotAllowed {
 			t.Errorf("%s /api/snapshot = %d, want %d", method, recorder.Code, http.StatusMethodNotAllowed)
 		}
+	}
+}
+
+func TestHTMLDisablesCacheAndVersionsAssets(t *testing.T) {
+	server, err := New("http://collector:9090", "http://monitor:9091", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/", nil))
+	if recorder.Code != http.StatusOK || recorder.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("index response code=%d cache=%q", recorder.Code, recorder.Header().Get("Cache-Control"))
+	}
+	if !strings.Contains(recorder.Body.String(), "app.js?v=") || !strings.Contains(recorder.Body.String(), "styles.css?v=") {
+		t.Fatal("index does not use versioned static assets")
 	}
 }

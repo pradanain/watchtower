@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Watchtower homelab status dashboard">
   <title>Watchtower</title>
-  <link rel="stylesheet" href="/styles.css">
-  <script src="/app.js" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=20260905-1">
+  <script src="/app.js?v=20260905-1" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -36,8 +36,8 @@
       <div class="summary-grid">
         <article class="metric-card">
           <span class="metric-label">CPU</span>
+          <span class="hardware-detail" id="cpu-model">Intel Core i3-7020U</span>
           <strong class="metric-value" id="cpu-value">—</strong>
-          <span class="metric-detail" id="cpu-detail">Current utilization</span>
         </article>
         <article class="metric-card">
           <span class="metric-label">Temperature</span>
@@ -80,12 +80,64 @@
             <tr>
               <th scope="col">Service</th>
               <th scope="col">Status</th>
+              <th scope="col">Endpoint</th>
               <th scope="col">CPU</th>
               <th scope="col">Memory</th>
             </tr>
           </thead>
           <tbody id="services-body">
-            <tr><td colspan="4" class="empty-row">Loading service metrics…</td></tr>
+            <tr><td colspan="5" class="empty-row">Loading service metrics…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-labelledby="availability-title">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">HTTP / HTTPS</p>
+          <h2 id="availability-title">Availability</h2>
+        </div>
+        <p class="freshness" id="availability-freshness">Waiting for first probe</p>
+      </div>
+      <div class="table-shell availability-shell">
+        <table class="availability-table">
+          <thead>
+            <tr>
+              <th scope="col">Service</th>
+              <th scope="col">Status</th>
+              <th scope="col">Latency</th>
+              <th scope="col">24h</th>
+              <th scope="col">7d</th>
+              <th scope="col">30d</th>
+            </tr>
+          </thead>
+          <tbody id="availability-body">
+            <tr><td colspan="6" class="empty-row">Loading availability…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-labelledby="incidents-title">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">LAST 30 DAYS</p>
+          <h2 id="incidents-title">Recent incidents</h2>
+        </div>
+      </div>
+      <div class="table-shell">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Service</th>
+              <th scope="col">Started</th>
+              <th scope="col">Duration</th>
+              <th scope="col">Recovery</th>
+            </tr>
+          </thead>
+          <tbody id="incidents-body">
+            <tr><td colspan="4" class="empty-row">Loading incident history…</td></tr>
           </tbody>
         </table>
       </div>
@@ -101,7 +153,7 @@
       <nav class="quick-links" aria-label="Public services">
         <a href="https://drive.pradanain.id" rel="noopener noreferrer">Seafile <span aria-hidden="true">↗</span></a>
         <a href="https://vaultwarden.pradanain.id" rel="noopener noreferrer">Vaultwarden <span aria-hidden="true">↗</span></a>
-        <a href="https://pradanain.id" rel="noopener noreferrer">Portfolio <span aria-hidden="true">↗</span></a>
+        <a href="https://pradanain.id" rel="noopener noreferrer">Portofolio <span aria-hidden="true">↗</span></a>
         <a href="https://uptime.pradanain.id" rel="noopener noreferrer">Uptime Kuma <span aria-hidden="true">↗</span></a>
       </nav>
     </section>
