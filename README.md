@@ -2,12 +2,12 @@
 
 Watchtower is a small, read-only homelab status dashboard. A dedicated collector reads a fixed set of host and Docker metrics; a separate web process serves the embedded responsive UI and proxies only the sanitized snapshot schema.
 
-The local route is ready for the planned hostname `watchtower.pradanain.id`. This deployment declares only the Watchtower Traefik labels; DNS, Cloudflare Tunnel public-hostname configuration, and Cloudflare Access remain remote changes that are intentionally not managed here.
+The local route is ready for the public hostname `watchtower.pradanain.id`. This deployment declares only the Watchtower Traefik labels; DNS and Cloudflare Tunnel public-hostname configuration remain remote changes that are intentionally not managed here. No Cloudflare Access policy or application authentication is intended.
 
 ## Architecture
 
 ```text
-browser -> Cloudflare Access -> Cloudflare Tunnel -> Traefik -> watchtower-web
+browser -> Cloudflare Tunnel -> Traefik -> watchtower-web
                                                                |
                                                                `-> watchtower-metrics -> watchtower-collector
                                                                                        |-- Docker socket (read-only mount)
@@ -20,7 +20,7 @@ The collector exposes exactly two `GET` endpoints inside the dedicated, Docker-i
 - `/healthz`
 - `/snapshot`
 
-It does not publish a host port and is not attached to `cloudflared-net`. The web container has no published host port, Docker socket, or host telemetry mounts; it alone joins `cloudflared-net` for Traefik routing. `/api/snapshot` decodes the collector response into the explicit Go model with unknown fields rejected before returning it to the browser. Docker environment, labels, commands, mount sources, credentials, and tokens are never represented in that model.
+It does not publish a host port and is not attached to `cloudflared-net`. The web container has no published host port, Docker socket, or host telemetry mounts; it alone joins `cloudflared-net` for Traefik routing. `/api/snapshot` decodes the collector response into a strict public-safe Go model with unknown fields rejected before returning it to the browser. Host identity, network data, filesystem paths, Docker identifiers, environment, labels, commands, mount sources, credentials, and tokens are never represented in that model.
 
 ## Development and verification
 
@@ -50,6 +50,6 @@ docker compose up -d
 docker compose ps
 ```
 
-Traefik discovers the ``Host(`watchtower.pradanain.id`)`` route on its existing `web` entrypoint and forwards it to port 8080 in `watchtower-web`. Cloudflare should later map the public hostname to the existing tunnel origin `http://traefik:80`, protected by a Cloudflare Access self-hosted application before public use.
+Traefik discovers the ``Host(`watchtower.pradanain.id`)`` route on its existing `web` entrypoint and forwards it to port 8080 in `watchtower-web`. Cloudflare may map the public hostname to the existing tunnel origin `http://traefik:80`; the dashboard is intentionally public and does not use Cloudflare Access or application authentication.
 
 No local configuration file or secret is required. Runtime configuration is limited to the mode, listener address, and internal collector origin defined directly in Compose.

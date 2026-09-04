@@ -23,10 +23,6 @@ services:
         target: /host/sys
         read_only: true
       - type: bind
-        source: /etc/os-release
-        target: /host/etc/os-release
-        read_only: true
-      - type: bind
         source: /
         target: /host/root
         read_only: true

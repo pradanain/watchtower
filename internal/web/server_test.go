@@ -23,7 +23,7 @@ func TestProxyAndSecurityHeaders(t *testing.T) {
 			t.Fatalf("unexpected collector request: %s", r.URL.String())
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"overall":{"state":"operational"}}`))
+		_, _ = w.Write([]byte(`{"services":[{"name":"Example","state":"running","health":"healthy"}]}`))
 	}))
 	defer collector.Close()
 
@@ -33,7 +33,7 @@ func TestProxyAndSecurityHeaders(t *testing.T) {
 	}
 	recorder := httptest.NewRecorder()
 	server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/snapshot", nil))
-	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "operational") {
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "Example") {
 		t.Fatalf("response code=%d body=%q", recorder.Code, recorder.Body.String())
 	}
 	if recorder.Header().Get("Content-Security-Policy") == "" {
@@ -43,7 +43,7 @@ func TestProxyAndSecurityHeaders(t *testing.T) {
 
 func TestProxyRejectsUnknownSnapshotFields(t *testing.T) {
 	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"overall":{"state":"operational"},"environment":["SECRET=value"]}`))
+		_, _ = w.Write([]byte(`{"system":{},"environment":["SECRET=value"]}`))
 	}))
 	defer collector.Close()
 

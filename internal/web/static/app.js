@@ -2,7 +2,7 @@
 
 const POLL_MS = 8000;
 const allowedStates = new Set([
-  "operational", "attention", "unavailable", "online", "offline",
+  "operational", "attention", "unavailable",
   "running", "healthy", "unhealthy", "starting", "restarting",
   "paused", "exited", "dead", "missing", "neutral"
 ]);
@@ -52,10 +52,18 @@ function statusDot(state) {
   return dot;
 }
 
-function renderOverall(overall) {
-  const state = stateClass(overall?.state);
+function renderOverall(services) {
+  let state = "operational";
+  let message = "All systems operational";
+  if (services.some((service) => service.state !== "running" || ["unhealthy", "unavailable"].includes(service.health))) {
+    state = "unavailable";
+    message = "Service unavailable";
+  } else if (services.some((service) => service.health === "starting")) {
+    state = "attention";
+    message = "Attention required";
+  }
   byId("overall-dot").className = `status-dot ${state}`;
-  text("overall-message", overall?.message || "Status unavailable");
+  text("overall-message", message);
 }
 
 function renderSystem(system) {
@@ -65,9 +73,6 @@ function renderSystem(system) {
   text("memory-detail", `${formatBytes(system.memory?.used_bytes)} of ${formatBytes(system.memory?.total_bytes)}`);
   text("uptime-value", formatDuration(system.uptime_seconds));
   text("load-value", `Load ${system.load_average.one.toFixed(2)} · ${system.load_average.five.toFixed(2)} · ${system.load_average.fifteen.toFixed(2)}`);
-  text("hostname", system.hostname || "Hostname unavailable");
-  text("os-name", system.os || "OS unavailable");
-  text("swap-value", system.swap?.total_bytes > 0 ? `Swap ${formatPercent(system.swap.percent)}` : "Swap not configured");
 }
 
 function renderStorage(items) {
@@ -79,18 +84,13 @@ function renderStorage(items) {
 
     const top = document.createElement("div");
     top.className = "storage-top";
-    const identity = document.createElement("div");
     const name = document.createElement("span");
     name.className = "storage-name";
     name.textContent = item.name;
-    const mount = document.createElement("span");
-    mount.className = "storage-mount";
-    mount.textContent = item.mount;
-    identity.append(name, mount);
     const percent = document.createElement("span");
     percent.className = "storage-percent";
     percent.textContent = formatPercent(item.percent);
-    top.append(identity, percent);
+    top.append(name, percent);
 
     const progress = document.createElement("progress");
     progress.max = 100;
@@ -99,11 +99,7 @@ function renderStorage(items) {
 
     const detail = document.createElement("div");
     detail.className = "storage-detail";
-    const capacity = document.createElement("span");
-    capacity.textContent = `${formatBytes(item.used_bytes)} used · ${formatBytes(item.available_bytes)} free`;
-    const temperature = document.createElement("span");
-    temperature.textContent = formatTemp(item.temperature_c);
-    detail.append(capacity, temperature);
+    detail.textContent = `${formatBytes(item.used_bytes)} used of ${formatBytes(item.total_bytes)}`;
     card.append(top, progress, detail);
     grid.append(card);
   }
@@ -117,10 +113,6 @@ function renderServices(services) {
     const nameCell = document.createElement("td");
     nameCell.className = "service-name";
     nameCell.textContent = service.name;
-    const restarts = document.createElement("span");
-    restarts.className = "service-restarts";
-    restarts.textContent = `${service.restart_count} restart${service.restart_count === 1 ? "" : "s"}`;
-    nameCell.append(restarts);
 
     const statusCell = document.createElement("td");
     const status = document.createElement("span");
@@ -137,31 +129,14 @@ function renderServices(services) {
     status.append(statusCopy);
     statusCell.append(status);
 
-    const uptime = document.createElement("td");
-    uptime.className = "number-cell";
-    uptime.textContent = service.state === "running" ? formatDuration(service.uptime_seconds) : "—";
     const cpu = document.createElement("td");
     cpu.className = "number-cell";
     cpu.textContent = formatPercent(service.cpu_percent);
     const memory = document.createElement("td");
     memory.className = "number-cell";
     memory.textContent = service.memory_bytes === null ? "Unavailable" : formatBytes(service.memory_bytes);
-    row.append(nameCell, statusCell, uptime, cpu, memory);
+    row.append(nameCell, statusCell, cpu, memory);
     body.append(row);
-  }
-}
-
-function renderNetwork(network) {
-  const list = byId("network-list");
-  list.replaceChildren();
-  for (const [name, value] of [["Ethernet", network.ethernet], ["Tailscale", network.tailscale], ["Cloudflared", network.cloudflared]]) {
-    const row = document.createElement("div");
-    const term = document.createElement("dt");
-    term.textContent = name;
-    const detail = document.createElement("dd");
-    detail.append(statusDot(value.state), document.createTextNode(value.detail));
-    row.append(term, detail);
-    list.append(row);
   }
 }
 
@@ -170,14 +145,13 @@ async function refresh() {
     const response = await fetch("/api/snapshot", { cache: "no-store", headers: { Accept: "application/json" } });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const snapshot = await response.json();
-    renderOverall(snapshot.overall);
+    renderOverall(snapshot.services);
     renderSystem(snapshot.system);
     renderStorage(snapshot.storage);
     renderServices(snapshot.services);
-    renderNetwork(snapshot.network);
-    const generated = new Date(snapshot.generated_at);
-    text("freshness", `Updated ${generated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`);
-    text("connection-state", `Connected · ${snapshot.cache_seconds}s cache`);
+    const updated = new Date();
+    text("freshness", `Updated ${updated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`);
+    text("connection-state", "Connected");
   } catch (error) {
     byId("overall-dot").className = "status-dot unavailable";
     text("overall-message", "Dashboard data unavailable");

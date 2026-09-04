@@ -47,10 +47,7 @@ func (c *dockerClient) get(ctx context.Context, path string, dst any) error {
 	return json.NewDecoder(io.LimitReader(resp.Body, maxDockerResponse)).Decode(dst)
 }
 
-type dockerInfo struct {
-	Name            string `json:"Name"`
-	OperatingSystem string `json:"OperatingSystem"`
-}
+type dockerInfo struct{}
 
 type dockerContainer struct {
 	ID    string   `json:"Id"`
@@ -59,12 +56,10 @@ type dockerContainer struct {
 }
 
 type dockerInspect struct {
-	RestartCount int `json:"RestartCount"`
-	State        struct {
-		Status    string `json:"Status"`
-		Running   bool   `json:"Running"`
-		StartedAt string `json:"StartedAt"`
-		Health    *struct {
+	State struct {
+		Status  string `json:"Status"`
+		Running bool   `json:"Running"`
+		Health  *struct {
 			Status string `json:"Status"`
 		} `json:"Health"`
 	} `json:"State"`

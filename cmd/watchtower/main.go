@@ -36,7 +36,6 @@ func main() {
 			env("WATCHTOWER_DOCKER_SOCKET", "/var/run/docker.sock"),
 			env("WATCHTOWER_PROC_ROOT", "/host/proc"),
 			env("WATCHTOWER_SYS_ROOT", "/host/sys"),
-			env("WATCHTOWER_OS_RELEASE", "/host/etc/os-release"),
 			logger,
 		).Handler()
 	case "web":

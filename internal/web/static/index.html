@@ -55,13 +55,6 @@
           <span class="metric-detail" id="load-value">Load —</span>
         </article>
       </div>
-      <div class="host-meta">
-        <span id="hostname">Hostname unavailable</span>
-        <span aria-hidden="true">·</span>
-        <span id="os-name">OS unavailable</span>
-        <span aria-hidden="true">·</span>
-        <span id="swap-value">Swap unavailable</span>
-      </div>
     </section>
 
     <section aria-labelledby="storage-title">
@@ -87,48 +80,31 @@
             <tr>
               <th scope="col">Service</th>
               <th scope="col">Status</th>
-              <th scope="col">Uptime</th>
               <th scope="col">CPU</th>
               <th scope="col">Memory</th>
             </tr>
           </thead>
           <tbody id="services-body">
-            <tr><td colspan="5" class="empty-row">Loading service metrics…</td></tr>
+            <tr><td colspan="4" class="empty-row">Loading service metrics…</td></tr>
           </tbody>
         </table>
       </div>
     </section>
 
-    <div class="lower-grid">
-      <section aria-labelledby="links-title">
-        <div class="section-heading compact-heading">
-          <div>
-            <p class="eyebrow">SHORTCUTS</p>
-            <h2 id="links-title">Quick links</h2>
-          </div>
+    <section class="links-panel" aria-labelledby="links-title">
+      <div class="section-heading compact-heading">
+        <div>
+          <p class="eyebrow">SHORTCUTS</p>
+          <h2 id="links-title">Quick links</h2>
         </div>
-        <nav class="quick-links" aria-label="Homelab services">
-          <a href="https://drive.pradanain.id" rel="noopener noreferrer">Seafile <span aria-hidden="true">↗</span></a>
-          <a href="https://vaultwarden.pradanain.id" rel="noopener noreferrer">Vaultwarden <span aria-hidden="true">↗</span></a>
-          <a href="https://pradanain.id" rel="noopener noreferrer">Portfolio <span aria-hidden="true">↗</span></a>
-          <a href="https://uptime.pradanain.id" rel="noopener noreferrer">Uptime Kuma <span aria-hidden="true">↗</span></a>
-        </nav>
-      </section>
-
-      <section aria-labelledby="network-title">
-        <div class="section-heading compact-heading">
-          <div>
-            <p class="eyebrow">CONNECTIVITY</p>
-            <h2 id="network-title">Network</h2>
-          </div>
-        </div>
-        <dl class="network-list" id="network-list">
-          <div><dt>Ethernet</dt><dd><span class="status-dot neutral"></span>Loading…</dd></div>
-          <div><dt>Tailscale</dt><dd><span class="status-dot neutral"></span>Loading…</dd></div>
-          <div><dt>Cloudflared</dt><dd><span class="status-dot neutral"></span>Loading…</dd></div>
-        </dl>
-      </section>
-    </div>
+      </div>
+      <nav class="quick-links" aria-label="Public services">
+        <a href="https://drive.pradanain.id" rel="noopener noreferrer">Seafile <span aria-hidden="true">↗</span></a>
+        <a href="https://vaultwarden.pradanain.id" rel="noopener noreferrer">Vaultwarden <span aria-hidden="true">↗</span></a>
+        <a href="https://pradanain.id" rel="noopener noreferrer">Portfolio <span aria-hidden="true">↗</span></a>
+        <a href="https://uptime.pradanain.id" rel="noopener noreferrer">Uptime Kuma <span aria-hidden="true">↗</span></a>
+      </nav>
+    </section>
   </main>
 
   <footer>

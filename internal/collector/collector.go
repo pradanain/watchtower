@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -41,10 +40,10 @@ type Collector struct {
 	expiresAt time.Time
 }
 
-func New(socketPath, procRoot, sysRoot, osRelease string, logger *slog.Logger) *Collector {
+func New(socketPath, procRoot, sysRoot string, logger *slog.Logger) *Collector {
 	return &Collector{
 		docker: newDockerClient(socketPath),
-		paths:  hostPaths{procRoot: procRoot, sysRoot: sysRoot, osRelease: osRelease},
+		paths:  hostPaths{procRoot: procRoot, sysRoot: sysRoot},
 		log:    logger,
 	}
 }
@@ -68,10 +67,6 @@ func (c *Collector) collect(ctx context.Context) (model.Snapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 
-	info, err := c.docker.info(ctx)
-	if err != nil {
-		return model.Snapshot{}, err
-	}
 	containers, err := c.docker.containers(ctx)
 	if err != nil {
 		return model.Snapshot{}, err
@@ -104,32 +99,15 @@ func (c *Collector) collect(ctx context.Context) (model.Snapshot, error) {
 	if hostErr != nil {
 		c.log.Warn("host metrics partially unavailable", "error", hostErr)
 	}
-	system.Hostname = info.Name
-	if system.OS == "Unavailable" && info.OperatingSystem != "" {
-		system.OS = info.OperatingSystem
-	}
-
-	cloudflaredState := "missing"
-	for i, allowed := range allowedServices {
-		if allowed.container == "cloudflared" {
-			cloudflaredState = services[i].State
-			break
-		}
-	}
-
 	snapshot := model.Snapshot{
-		GeneratedAt:  time.Now().UTC(),
-		CacheSeconds: int(cacheDuration.Seconds()),
-		System:       system,
+		System: system,
 		Storage: []model.Storage{
-			collectStorage("NVMe /", "/", "/host/root", readNVMeTemperature(c.paths.sysRoot)),
-			collectStorage("SSD /storage", "/storage", "/host/storage", nil),
-			collectStorage("HDD /backup", "/backup", "/host/backup", nil),
+			collectStorage("System disk", "/host/root"),
+			collectStorage("Storage", "/host/storage"),
+			collectStorage("Backup", "/host/backup"),
 		},
 		Services: services,
-		Network:  collectNetwork(c.paths.sysRoot, cloudflaredState),
 	}
-	snapshot.Overall = overallStatus(services)
 	return snapshot, nil
 }
 
@@ -141,16 +119,12 @@ func (c *Collector) collectService(ctx context.Context, friendly string, contain
 		return service
 	}
 	service.State = normalizeState(inspect.State.Status)
-	service.RestartCount = inspect.RestartCount
 	if inspect.State.Health == nil {
 		service.Health = "not configured"
 	} else {
 		service.Health = normalizeHealth(inspect.State.Health.Status)
 	}
 	if inspect.State.Running {
-		if started, parseErr := time.Parse(time.RFC3339Nano, inspect.State.StartedAt); parseErr == nil {
-			service.UptimeSeconds = math.Max(0, time.Since(started).Seconds())
-		}
 		stats, statsErr := c.docker.stats(ctx, container.ID)
 		if statsErr != nil {
 			c.log.Warn("service stats failed", "service", friendly, "error", statsErr)
@@ -162,22 +136,6 @@ func (c *Collector) collectService(ctx context.Context, friendly string, contain
 		service.MemoryPercent = &memoryPercent
 	}
 	return service
-}
-
-func overallStatus(services []model.Service) model.Overall {
-	attention := false
-	for _, service := range services {
-		if service.State != "running" || service.Health == "unhealthy" || service.Health == "unavailable" {
-			return model.Overall{State: "unavailable", Message: "Service unavailable"}
-		}
-		if service.Health == "starting" {
-			attention = true
-		}
-	}
-	if attention {
-		return model.Overall{State: "attention", Message: "Attention required"}
-	}
-	return model.Overall{State: "operational", Message: "All systems operational"}
 }
 
 func normalizeState(state string) string {

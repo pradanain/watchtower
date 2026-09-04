@@ -14,9 +14,8 @@ import (
 )
 
 type hostPaths struct {
-	procRoot  string
-	sysRoot   string
-	osRelease string
+	procRoot string
+	sysRoot  string
 }
 
 type cpuTimes struct {
@@ -42,7 +41,7 @@ func collectHost(paths hostPaths) (model.System, error) {
 			system.Load.Fifteen, _ = strconv.ParseFloat(fields[2], 64)
 		}
 	}
-	if system.Memory, system.Swap, err = readMemory(filepath.Join(paths.procRoot, "meminfo")); err != nil {
+	if system.Memory, err = readMemory(filepath.Join(paths.procRoot, "meminfo")); err != nil {
 		return system, err
 	}
 	if start, readErr := readCPUTimes(filepath.Join(paths.procRoot, "stat")); readErr == nil {
@@ -57,7 +56,6 @@ func collectHost(paths hostPaths) (model.System, error) {
 		}
 	}
 	system.CPUTemperature = readCPUTemperature(paths.sysRoot)
-	system.OS = readOSName(paths.osRelease)
 	return system, nil
 }
 
@@ -90,10 +88,10 @@ func readCPUTimes(path string) (cpuTimes, error) {
 	return cpuTimes{total: total, idle: idle}, nil
 }
 
-func readMemory(path string) (model.Memory, model.Memory, error) {
+func readMemory(path string) (model.Memory, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return model.Memory{}, model.Memory{}, err
+		return model.Memory{}, err
 	}
 	defer f.Close()
 	values := make(map[string]uint64)
@@ -109,17 +107,13 @@ func readMemory(path string) (model.Memory, model.Memory, error) {
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return model.Memory{}, model.Memory{}, err
+		return model.Memory{}, err
 	}
 	total := values["MemTotal"]
 	available := values["MemAvailable"]
 	used := subtractFloor(total, available)
-	memory := model.Memory{TotalBytes: total, UsedBytes: used, AvailableBytes: available, Percent: percent(used, total)}
-	swapTotal := values["SwapTotal"]
-	swapAvailable := values["SwapFree"]
-	swapUsed := subtractFloor(swapTotal, swapAvailable)
-	swap := model.Memory{TotalBytes: swapTotal, UsedBytes: swapUsed, AvailableBytes: swapAvailable, Percent: percent(swapUsed, swapTotal)}
-	return memory, swap, nil
+	memory := model.Memory{TotalBytes: total, UsedBytes: used, Percent: percent(used, total)}
+	return memory, nil
 }
 
 func readCPUTemperature(sysRoot string) *float64 {
@@ -165,84 +159,17 @@ func readTemperature(path string) *float64 {
 	return &raw
 }
 
-func readOSName(path string) string {
-	f, err := os.Open(path)
-	if err != nil {
-		return "Unavailable"
-	}
-	defer f.Close()
-	values := make(map[string]string)
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		parts := strings.SplitN(scanner.Text(), "=", 2)
-		if len(parts) == 2 {
-			values[parts[0]] = strings.Trim(parts[1], `"`)
-		}
-	}
-	if values["PRETTY_NAME"] != "" {
-		return values["PRETTY_NAME"]
-	}
-	return "Unavailable"
-}
-
-func collectStorage(name, mount, path string, temperature *float64) model.Storage {
-	result := model.Storage{Name: name, Mount: mount, Temperature: temperature}
+func collectStorage(name, path string) model.Storage {
+	result := model.Storage{Name: name}
 	var stat syscall.Statfs_t
 	if err := syscall.Statfs(path, &stat); err != nil {
 		return result
 	}
 	blockSize := uint64(stat.Bsize)
 	result.TotalBytes = stat.Blocks * blockSize
-	result.AvailableBytes = stat.Bavail * blockSize
 	result.UsedBytes = (stat.Blocks - stat.Bfree) * blockSize
 	result.Percent = percent(result.UsedBytes, result.TotalBytes)
 	return result
-}
-
-func readNVMeTemperature(sysRoot string) *float64 {
-	matches, _ := filepath.Glob(filepath.Join(sysRoot, "class/hwmon/hwmon*"))
-	for _, dir := range matches {
-		if strings.EqualFold(readTrimmed(filepath.Join(dir, "name")), "nvme") {
-			if value := readTemperature(filepath.Join(dir, "temp1_input")); value != nil {
-				return value
-			}
-		}
-	}
-	return nil
-}
-
-func collectNetwork(sysRoot string, cloudflaredState string) model.Network {
-	ethernet := model.LinkStatus{State: "unavailable", Detail: "No active wired interface"}
-	matches, _ := filepath.Glob(filepath.Join(sysRoot, "class/net/*"))
-	for _, path := range matches {
-		name := filepath.Base(path)
-		if !(strings.HasPrefix(name, "en") || strings.HasPrefix(name, "eth")) {
-			continue
-		}
-		state := readTrimmed(filepath.Join(path, "operstate"))
-		if state == "up" {
-			ethernet = model.LinkStatus{State: "online", Detail: "Link up"}
-			break
-		}
-		if state != "" {
-			ethernet = model.LinkStatus{State: "offline", Detail: "Link " + state}
-		}
-	}
-	tailscale := model.LinkStatus{State: "offline", Detail: "Interface not present"}
-	if state := readTrimmed(filepath.Join(sysRoot, "class/net/tailscale0/operstate")); state != "" {
-		if state == "up" || state == "unknown" {
-			tailscale = model.LinkStatus{State: "online", Detail: "Interface active"}
-		} else {
-			tailscale = model.LinkStatus{State: "offline", Detail: "Interface " + state}
-		}
-	}
-	cloudflared := model.LinkStatus{State: "offline", Detail: "Container not running"}
-	if cloudflaredState == "running" {
-		cloudflared = model.LinkStatus{State: "online", Detail: "Container running"}
-	} else if cloudflaredState != "" && cloudflaredState != "missing" {
-		cloudflared.Detail = "Container " + cloudflaredState
-	}
-	return model.Network{Ethernet: ethernet, Tailscale: tailscale, Cloudflared: cloudflared}
 }
 
 func readTrimmed(path string) string {

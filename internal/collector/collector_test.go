@@ -12,17 +12,6 @@ import (
 	"watchtower/internal/model"
 )
 
-func TestOverallStatus(t *testing.T) {
-	services := []model.Service{{Name: "One", State: "running", Health: "healthy"}, {Name: "Two", State: "running", Health: "not configured"}}
-	if got := overallStatus(services); got.State != "operational" {
-		t.Fatalf("state = %q, want operational", got.State)
-	}
-	services[1].State = "exited"
-	if got := overallStatus(services); got.State != "unavailable" {
-		t.Fatalf("state = %q, want unavailable", got.State)
-	}
-}
-
 func TestStatsValues(t *testing.T) {
 	var stats dockerStats
 	stats.CPUStats.CPUUsage.TotalUsage = 300
@@ -63,24 +52,51 @@ func TestSnapshotSchemaContainsNoSensitiveFields(t *testing.T) {
 	value := 1.5
 	bytes := uint64(1024)
 	payload, err := json.Marshal(model.Snapshot{
-		System:   model.System{Hostname: "watchtower-host", CPUPercent: &value},
-		Storage:  []model.Storage{{Name: "NVMe /", Mount: "/", TotalBytes: bytes}},
+		System:   model.System{CPUPercent: &value},
+		Storage:  []model.Storage{{Name: "System disk", TotalBytes: bytes, UsedBytes: bytes, Percent: value}},
 		Services: []model.Service{{Name: "Example", State: "running", CPUPercent: &value, MemoryBytes: &bytes}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	lower := strings.ToLower(string(payload))
-	for _, forbidden := range []string{"password", "token", "secret", "environment", "mount_source", "private_key", "credentials", "command", "labels"} {
+	for _, forbidden := range []string{
+		"password", "token", "secret", "environment", "private_key", "credential",
+		"command", "labels", "hostname", "network", "tailscale", "ip_address",
+		"mac_address", "interface", "mount", "available_bytes", "restart_count",
+		"docker", "socket", "operating_system", "swap", `"os"`, `"id"`, "filesystem_path",
+	} {
 		if strings.Contains(lower, forbidden) {
 			t.Errorf("snapshot schema contains forbidden term %q", forbidden)
+		}
+	}
+
+	var document map[string]any
+	if err := json.Unmarshal(payload, &document); err != nil {
+		t.Fatal(err)
+	}
+	assertJSONKeys(t, document, "system", "storage", "services")
+	assertJSONKeys(t, document["system"].(map[string]any), "uptime_seconds", "cpu_percent", "cpu_temperature_c", "load_average", "memory")
+	assertJSONKeys(t, document["system"].(map[string]any)["memory"].(map[string]any), "total_bytes", "used_bytes", "percent")
+	assertJSONKeys(t, document["storage"].([]any)[0].(map[string]any), "name", "total_bytes", "used_bytes", "percent")
+	assertJSONKeys(t, document["services"].([]any)[0].(map[string]any), "name", "state", "health", "cpu_percent", "memory_bytes", "memory_percent")
+}
+
+func assertJSONKeys(t *testing.T, object map[string]any, expected ...string) {
+	t.Helper()
+	if len(object) != len(expected) {
+		t.Fatalf("JSON keys = %v, want exactly %v", object, expected)
+	}
+	for _, key := range expected {
+		if _, ok := object[key]; !ok {
+			t.Errorf("JSON key %q is missing", key)
 		}
 	}
 }
 
 func TestCollectorRoutesAreFixed(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	collector := New("/definitely/not/a/docker/socket", "/proc", "/sys", "/etc/os-release", logger)
+	collector := New("/definitely/not/a/docker/socket", "/proc", "/sys", logger)
 	handler := collector.Handler()
 	tests := []struct {
 		method string
