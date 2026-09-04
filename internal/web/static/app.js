@@ -187,7 +187,6 @@ function renderStacks(stacks) {
       label.textContent = stack.name;
       const chevron = document.createElement("span");
       chevron.className = "chevron";
-      chevron.textContent = "⌄";
       chevron.setAttribute("aria-hidden", "true");
       toggle.append(label, chevron);
       nameCell.append(toggle);
