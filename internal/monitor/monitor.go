@@ -32,15 +32,16 @@ const (
 )
 
 type Target struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	URL    string `json:"url"`
-	Method string `json:"method"`
+	ID                     string `json:"id"`
+	Name                   string `json:"name"`
+	URL                    string `json:"url"`
+	Method                 string `json:"method"`
+	StopAfterFirstResponse bool   `json:"stop_after_first_response,omitempty"`
 }
 
 var DefaultTargets = []Target{
 	{ID: "portofolio", Name: "Portofolio", URL: "https://pradanain.id", Method: http.MethodGet},
-	{ID: "seafile", Name: "Drive", URL: "https://drive.pradanain.id/api2/ping/", Method: http.MethodGet},
+	{ID: "seafile", Name: "Drive", URL: "https://drive.pradanain.id", Method: http.MethodGet, StopAfterFirstResponse: true},
 	{ID: "watchtower", Name: "Watchtower", URL: "https://watchtower.pradanain.id", Method: http.MethodGet},
 }
 
@@ -257,7 +258,16 @@ func (m *Monitor) probeOne(ctx context.Context, target Target) {
 	success := false
 	if err == nil {
 		req.Header.Set("User-Agent", "Watchtower-Monitor/1.0")
-		resp, requestErr := m.client.Do(req)
+		client := m.client
+		if target.StopAfterFirstResponse {
+			client = &http.Client{
+				Timeout: m.client.Timeout,
+				CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+					return http.ErrUseLastResponse
+				},
+			}
+		}
+		resp, requestErr := client.Do(req)
 		if requestErr == nil {
 			statusCode = resp.StatusCode
 			success = statusCode >= 200 && statusCode < 400

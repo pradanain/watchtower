@@ -104,6 +104,18 @@ func TestThermalStateThresholds(t *testing.T) {
 	}
 }
 
+func TestAllowedStacksMatchActiveHomelab(t *testing.T) {
+	want := []string{"Drive", "Portofolio", "Traefik", "Cloudflared", "Watchtower"}
+	if len(allowedStacks) != len(want) {
+		t.Fatalf("allowed stacks = %d, want %d", len(allowedStacks), len(want))
+	}
+	for index, name := range want {
+		if allowedStacks[index].friendly != name {
+			t.Errorf("allowed stack %d = %q, want %q", index, allowedStacks[index].friendly, name)
+		}
+	}
+}
+
 func TestAggregateStackHealthAndMetrics(t *testing.T) {
 	cpuA, cpuB := 1.25, 0.5
 	memoryA, memoryB := uint64(800), uint64(200)

@@ -41,7 +41,6 @@ var allowedStacks = []stackSpec{
 		{container: "watchtower-collector", friendly: "Collector", required: true},
 		{container: "watchtower-monitor", friendly: "Monitor", required: true},
 	}},
-	{friendly: "Uptime Kuma", components: []componentSpec{{container: "uptime-kuma", friendly: "Uptime Kuma", required: true}}},
 }
 
 type Metadata struct {

@@ -1,6 +1,6 @@
 # Watchtower
 
-Watchtower is the public, read-only monitoring center for this homelab. It reports current host, hardware, storage, and application-stack health, and persists HTTP/HTTPS availability and incident history. It is not the `containrrr/watchtower` Docker updater.
+Watchtower is the sole monitoring platform for this homelab. Its public, read-only dashboard reports current host, hardware, storage, and application-stack health, and persists HTTP/HTTPS availability and incident history. It is not the `containrrr/watchtower` Docker updater.
 
 The dashboard is public at `https://watchtower.pradanain.id`. It deliberately has no login, Cloudflare Access policy, Docker administration controls, shell, terminal, or file manager.
 
@@ -27,7 +27,7 @@ The public dashboard is application-oriented rather than container-oriented:
 
 - **Drive** aggregates Seafile App, MariaDB, Redis, and Memcached.
 - **Watchtower** aggregates Web, Collector, and Monitor.
-- **Portofolio**, **Traefik**, **Cloudflared**, and the temporary **Uptime Kuma** fallback are single-container stacks.
+- **Portofolio**, **Traefik**, and **Cloudflared** are single-container stacks.
 
 CPU and memory at stack level are the sums of all constituent containers. A multi-container stack is **Healthy** when its required components are healthy/running, **Degraded** when an optional component has failed or a required component is still starting, and **Down** when a required component is stopped, missing, or unhealthy. No numerical health score is used. Technical container identifiers are retained only inside the collector allowlist and are not included in browser JSON.
 
@@ -53,7 +53,18 @@ CPU package temperature uses conservative laptop thresholds defined once in `int
 
 ## Availability, incidents, and persistence
 
-The configured targets are Portofolio, Drive, and Watchtower. Drive keeps the stable internal target ID and uses `https://drive.pradanain.id/api2/ping/`; only the friendly name is public.
+The configured targets are Portofolio (`https://pradanain.id`), Drive (`https://drive.pradanain.id`), and Watchtower (`https://watchtower.pradanain.id`). The Drive probe evaluates the root endpoint's initial redirect as a healthy response instead of following it into Cloudflare's interactive login challenge. Target URLs and probe behavior remain server-side; only friendly names are public.
+
+Watchtower provides:
+
+- host metrics;
+- hardware metrics;
+- storage monitoring;
+- Docker stack health and container details;
+- endpoint availability and latency;
+- uptime history;
+- incident and recovery tracking; and
+- optional notifications.
 
 Every 60 seconds the monitor performs a GET with a 10-second timeout. It follows at most five HTTP(S) redirects, refuses HTTPS-to-HTTP downgrade redirects, records timestamp, success/failure, final status code, and latency, and discards response bodies. One or two consecutive failures yield **Degraded** without an incident. The third failure confirms **Down** and opens an incident at the first failure; the next successful probe records recovery and duration.
 
@@ -101,7 +112,7 @@ docker compose -f /srv/stacks/watchtower/compose.yml up -d --no-deps collector m
 docker compose -f /srv/stacks/watchtower/compose.yml ps
 ```
 
-Only the Watchtower services should be recreated for an update. Do not restart Drive, Portofolio, Traefik, Cloudflared, or Uptime Kuma.
+Only the Watchtower services should be recreated for an update. Do not restart Drive, Portofolio, Traefik, or Cloudflared.
 
 Useful logs:
 

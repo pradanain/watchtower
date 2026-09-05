@@ -100,7 +100,7 @@ func TestHTMLDisablesCacheAndVersionsAssets(t *testing.T) {
 			t.Errorf("index is missing %q", required)
 		}
 	}
-	for _, removed := range []string{"Uptime Kuma", "read-only homelab telemetry"} {
+	for _, removed := range []string{"read-only homelab telemetry"} {
 		if strings.Contains(body, removed) {
 			t.Errorf("index unexpectedly contains %q", removed)
 		}

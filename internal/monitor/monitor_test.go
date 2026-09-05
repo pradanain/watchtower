@@ -166,6 +166,34 @@ func TestProbeIncidentRecoveryWebhookAndAvailabilityAPI(t *testing.T) {
 	}
 }
 
+func TestProbeCanEvaluateInitialRedirectResponse(t *testing.T) {
+	challenge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "interactive challenge", http.StatusForbidden)
+	}))
+	defer challenge.Close()
+	root := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, challenge.URL, http.StatusFound)
+	}))
+	defer root.Close()
+
+	target := Target{
+		ID:                     "redirect",
+		Name:                   "Redirecting service",
+		URL:                    root.URL,
+		Method:                 http.MethodGet,
+		StopAfterFirstResponse: true,
+	}
+	service := testMonitor(t, target)
+	service.probeOne(context.Background(), target)
+	snapshot, err := service.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Targets[0].Status != "Up" || snapshot.Targets[0].StatusCode == nil || *snapshot.Targets[0].StatusCode != http.StatusFound {
+		t.Fatalf("initial redirect probe = %+v, want Up with HTTP %d", snapshot.Targets[0], http.StatusFound)
+	}
+}
+
 func TestUptimeWindowsReportRealCoverage(t *testing.T) {
 	target := Target{ID: "coverage", Name: "Coverage", URL: "https://example.com", Method: http.MethodGet}
 	service := testMonitor(t, target)
@@ -272,7 +300,7 @@ func TestParseTargetsRejectsUnsafeConfiguration(t *testing.T) {
 	}
 }
 
-func TestDefaultTargetsUseFriendlyNamesAndExcludeRetiredService(t *testing.T) {
+func TestDefaultTargetsMatchProductionEndpoints(t *testing.T) {
 	targets, err := ParseTargets("")
 	if err != nil {
 		t.Fatal(err)
@@ -280,11 +308,17 @@ func TestDefaultTargetsUseFriendlyNamesAndExcludeRetiredService(t *testing.T) {
 	if len(targets) != 3 {
 		t.Fatalf("default targets = %d, want 3", len(targets))
 	}
-	names := make(map[string]bool, len(targets))
-	for _, target := range targets {
-		names[target.Name] = true
+	want := map[string]string{
+		"portofolio": "https://pradanain.id",
+		"seafile":    "https://drive.pradanain.id",
+		"watchtower": "https://watchtower.pradanain.id",
 	}
-	if !names["Drive"] || !names["Portofolio"] || !names["Watchtower"] {
-		t.Fatalf("unexpected default targets: %+v", targets)
+	for _, target := range targets {
+		if target.URL != want[target.ID] {
+			t.Errorf("default target %q URL = %q, want %q", target.ID, target.URL, want[target.ID])
+		}
+		if target.ID == "seafile" && !target.StopAfterFirstResponse {
+			t.Error("Drive target must evaluate the root response before its interactive login redirect")
+		}
 	}
 }
