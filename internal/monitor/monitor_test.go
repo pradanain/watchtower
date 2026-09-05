@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -9,8 +10,11 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"watchtower/internal/model"
 )
 
 func testMonitor(t *testing.T, target Target) *Monitor {
@@ -71,6 +75,137 @@ func TestIncidentThresholdAndRecovery(t *testing.T) {
 	}
 	if snapshot.Targets[0].Uptime30D.Complete {
 		t.Fatal("short observation must not be represented as complete 30-day coverage")
+	}
+}
+
+func TestProbeIncidentRecoveryWebhookAndAvailabilityAPI(t *testing.T) {
+	var targetMu sync.RWMutex
+	targetUp := false
+	targetServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		targetMu.RLock()
+		up := targetUp
+		targetMu.RUnlock()
+		if !up {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer targetServer.Close()
+
+	var webhookMu sync.Mutex
+	var webhookEvents []notificationEvent
+	webhookSecret := "webhook-secret-must-not-be-logged"
+	webhookServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/"+webhookSecret || r.Method != http.MethodPost {
+			t.Errorf("unexpected webhook request: %s %s", r.Method, r.URL.Path)
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+			return
+		}
+		var event notificationEvent
+		if err := json.NewDecoder(r.Body).Decode(&event); err != nil {
+			t.Errorf("decode webhook event: %v", err)
+			return
+		}
+		webhookMu.Lock()
+		webhookEvents = append(webhookEvents, event)
+		webhookMu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer webhookServer.Close()
+
+	target := Target{ID: "mock", Name: "Mock Service", URL: targetServer.URL, Method: http.MethodGet}
+	var logs bytes.Buffer
+	service, err := Open(Config{
+		DatabasePath: filepath.Join(t.TempDir(), "watchtower.db"),
+		Targets:      []Target{target},
+		Interval:     time.Minute,
+		Timeout:      time.Second,
+		WebhookURL:   webhookServer.URL + "/" + webhookSecret,
+	}, slog.New(slog.NewTextHandler(&logs, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+
+	ctx := context.Background()
+	service.probeOne(ctx, target)
+	service.probeOne(ctx, target)
+	webhookMu.Lock()
+	if len(webhookEvents) != 0 {
+		t.Fatalf("transient failures sent %d notifications, want 0", len(webhookEvents))
+	}
+	webhookMu.Unlock()
+
+	service.probeOne(ctx, target)
+	targetMu.Lock()
+	targetUp = true
+	targetMu.Unlock()
+	service.probeOne(ctx, target)
+
+	webhookMu.Lock()
+	if len(webhookEvents) != 2 || webhookEvents[0].Event != "incident" || webhookEvents[1].Event != "recovery" {
+		t.Fatalf("webhook events = %+v, want incident then recovery", webhookEvents)
+	}
+	webhookMu.Unlock()
+
+	recorder := httptest.NewRecorder()
+	service.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/availability", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("availability API status = %d, body=%q", recorder.Code, recorder.Body.String())
+	}
+	var snapshot model.AvailabilitySnapshot
+	if err := json.NewDecoder(recorder.Body).Decode(&snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Incidents) != 1 || snapshot.Incidents[0].Status != "recovered" || snapshot.Incidents[0].DurationSeconds == nil {
+		t.Fatalf("availability incidents = %+v", snapshot.Incidents)
+	}
+	if strings.Contains(logs.String(), webhookSecret) || strings.Contains(logs.String(), webhookServer.URL) {
+		t.Fatal("webhook URL or secret appeared in logs")
+	}
+}
+
+func TestUptimeWindowsReportRealCoverage(t *testing.T) {
+	target := Target{ID: "coverage", Name: "Coverage", URL: "https://example.com", Method: http.MethodGet}
+	service := testMonitor(t, target)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+
+	if _, err := service.recordProbe(ctx, target, now.Add(-2*time.Hour), false, http.StatusServiceUnavailable, 20); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.recordProbe(ctx, target, now, true, http.StatusOK, 10); err != nil {
+		t.Fatal(err)
+	}
+	partial, err := service.uptimeWindow(ctx, target.ID, now, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if partial.Complete || partial.Percent == nil || *partial.Percent != 50 || partial.ObservedSeconds != int64((2*time.Hour)/time.Second) {
+		t.Fatalf("partial 24h window = %+v", partial)
+	}
+
+	if _, err := service.recordProbe(ctx, target, now.Add(-24*time.Hour+time.Minute), true, http.StatusOK, 10); err != nil {
+		t.Fatal(err)
+	}
+	complete24H, err := service.uptimeWindow(ctx, target.ID, now, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !complete24H.Complete {
+		t.Fatalf("24h window should be complete: %+v", complete24H)
+	}
+	week, err := service.uptimeWindow(ctx, target.ID, now, 7*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	month, err := service.uptimeWindow(ctx, target.ID, now, 30*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if week.Complete || month.Complete {
+		t.Fatalf("long windows must still be collecting: 7d=%+v 30d=%+v", week, month)
 	}
 }
 
