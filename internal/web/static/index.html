@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Watchtower public read-only homelab monitoring dashboard">
-  <title>Watchtower</title>
+  <title>Watchtower Homelab</title>
   <link rel="icon" type="image/png" href="/favicon.png?v=20260905-2">
-  <link rel="stylesheet" href="/styles.css?v=20260905-4">
-  <script src="/app.js?v=20260905-4" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=20261231-9">
+  <script src="/app.js?v=20261231-9" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -26,50 +26,81 @@
   </header>
 
   <main>
-    <nav class="tabs" role="tablist" aria-label="Watchtower sections">
-      <button class="tab-button" id="tab-overview" role="tab" aria-selected="true" aria-controls="panel-overview" tabindex="0" data-tab="overview">Overview</button>
-      <button class="tab-button" id="tab-services" role="tab" aria-selected="false" aria-controls="panel-services" tabindex="-1" data-tab="services">Services</button>
-      <button class="tab-button" id="tab-availability" role="tab" aria-selected="false" aria-controls="panel-availability" tabindex="-1" data-tab="availability">Availability</button>
-    </nav>
+    <div class="tabs-bar">
+      <nav class="tabs" role="tablist" aria-label="Watchtower sections">
+        <button class="tab-button" id="tab-overview" role="tab" aria-selected="true" aria-controls="panel-overview" tabindex="0" data-tab="overview">Overview</button>
+        <button class="tab-button" id="tab-services" role="tab" aria-selected="false" aria-controls="panel-services" tabindex="-1" data-tab="services">Services</button>
+        <button class="tab-button" id="tab-availability" role="tab" aria-selected="false" aria-controls="panel-availability" tabindex="-1" data-tab="availability">Availability</button>
+        <button class="tab-button" id="tab-architecture" role="tab" aria-selected="false" aria-controls="panel-architecture" tabindex="-1" data-tab="architecture">Architecture</button>
+      </nav>
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch color theme" title="Theme: System">
+        <span class="theme-icon" id="theme-icon" aria-hidden="true">◐</span>
+        <span id="theme-label">Auto</span>
+      </button>
+    </div>
 
     <div class="tab-panel" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
       <section aria-labelledby="system-title">
         <div class="section-heading">
           <div><p class="eyebrow">HOST</p><h2 id="system-title">System summary</h2></div>
-          <p class="freshness" id="freshness">Waiting for first snapshot</p>
+          <div class="freshness-group">
+            <p class="freshness" id="freshness">Waiting for first snapshot</p>
+            <button class="refresh-button" id="refresh-button" type="button" aria-label="Refresh telemetry now" title="Refresh now">↻</button>
+          </div>
         </div>
         <div class="summary-grid">
           <article class="metric-card">
-            <span class="metric-label">CPU</span>
+            <div class="metric-top">
+              <span class="metric-label">CPU</span>
+              <svg class="sparkline" id="cpu-sparkline" viewBox="0 0 64 20" aria-hidden="true"></svg>
+            </div>
             <strong class="metric-value" id="cpu-value">—</strong>
+            <div class="metric-meter" aria-hidden="true"><span id="cpu-meter"></span></div>
             <span class="metric-detail metric-nowrap" id="cpu-detail">Intel Core i3-7020U · 2C / 4T</span>
           </article>
           <article class="metric-card">
-            <span class="metric-label">Temperature</span>
+            <div class="metric-top">
+              <span class="metric-label">Temperature</span>
+              <svg class="sparkline" id="temperature-sparkline" viewBox="0 0 64 20" aria-hidden="true"></svg>
+            </div>
             <strong class="metric-value" id="temperature-value">—</strong>
+            <div class="metric-meter" aria-hidden="true"><span id="temperature-meter"></span></div>
             <span class="metric-detail">CPU package · <strong class="thermal-state neutral" id="temperature-state">Unavailable</strong></span>
           </article>
           <article class="metric-card">
-            <span class="metric-label">Memory</span>
+            <div class="metric-top">
+              <span class="metric-label">Memory</span>
+            </div>
             <strong class="metric-value" id="memory-value">—</strong>
+            <div class="metric-meter" aria-hidden="true"><span id="memory-meter"></span></div>
             <span class="metric-detail" id="memory-detail">—</span>
           </article>
           <article class="metric-card">
-            <span class="metric-label">Uptime / Load</span>
+            <div class="metric-top">
+              <span class="metric-label">Uptime / Load</span>
+            </div>
             <strong class="metric-value metric-value-small" id="uptime-value">—</strong>
-            <span class="metric-detail" id="load-value">Load —</span>
+            <span class="metric-detail metric-detail-spaced" id="load-value">Load —</span>
           </article>
         </div>
       </section>
 
       <section aria-labelledby="storage-title">
         <div class="section-heading"><div><p class="eyebrow">CAPACITY</p><h2 id="storage-title">Storage</h2></div></div>
-        <div class="storage-grid" id="storage-grid" aria-live="polite"></div>
+        <div class="storage-grid" id="storage-grid">
+          <div class="skeleton-card" aria-hidden="true"></div>
+          <div class="skeleton-card" aria-hidden="true"></div>
+          <div class="skeleton-card" aria-hidden="true"></div>
+        </div>
       </section>
 
       <section aria-labelledby="stack-summary-title">
         <div class="section-heading compact-heading"><div><p class="eyebrow">ESSENTIAL SERVICES</p><h2 id="stack-summary-title">Stack health</h2></div></div>
-        <div class="stack-summary" id="stack-summary" aria-live="polite"></div>
+        <div class="stack-summary" id="stack-summary">
+          <div class="skeleton-card skeleton-card-sm" aria-hidden="true"></div>
+          <div class="skeleton-card skeleton-card-sm" aria-hidden="true"></div>
+          <div class="skeleton-card skeleton-card-sm" aria-hidden="true"></div>
+        </div>
       </section>
 
       <section class="links-panel" aria-labelledby="links-title">
@@ -116,6 +147,156 @@
             <thead><tr><th scope="col">Service</th><th scope="col">Started</th><th scope="col">Duration</th><th scope="col">Recovery</th></tr></thead>
             <tbody id="incidents-body"><tr><td colspan="4" class="empty-row">Loading incident history…</td></tr></tbody>
           </table>
+        </div>
+      </section>
+    </div>
+
+    <div class="tab-panel" id="panel-architecture" role="tabpanel" aria-labelledby="tab-architecture" tabindex="0" hidden>
+      <section aria-labelledby="arch-summary-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">HOST PROFILE</p><h2 id="arch-summary-title">Server architecture</h2></div>
+          <p class="freshness">Self-hosted infrastructure</p>
+        </div>
+        <div class="summary-grid">
+          <article class="metric-card arch-card">
+            <span class="metric-label">Platform</span>
+            <strong class="metric-value metric-value-small">Lenovo AIO 520</strong>
+            <span class="metric-detail">IdeaCentre 520-22IKU · home server</span>
+          </article>
+          <article class="metric-card arch-card">
+            <span class="metric-label">Compute</span>
+            <strong class="metric-value metric-value-small">2C / 4T · 15.5 GiB</strong>
+            <span class="metric-detail">Intel Core i3-7020U · DDR4</span>
+          </article>
+          <article class="metric-card arch-card">
+            <span class="metric-label">Storage Layout</span>
+            <strong class="metric-value metric-value-small">3-Tier Storage</strong>
+            <span class="metric-detail">NVMe OS · SATA SSD data · HDD backup</span>
+          </article>
+          <article class="metric-card arch-card">
+            <span class="metric-label">Ingress</span>
+            <strong class="metric-value metric-value-small">Zero Public Ports</strong>
+            <span class="metric-detail">Cloudflare Tunnel · Traefik TLS</span>
+          </article>
+        </div>
+      </section>
+
+      <section aria-labelledby="traffic-flow-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">INGRESS &amp; ROUTING</p><h2 id="traffic-flow-title">Traffic flow</h2></div>
+          <p class="freshness">Encrypted edge to apps</p>
+        </div>
+        <div class="flow-shell">
+          <ol class="flow-diagram" aria-label="Request path from browser through Cloudflare Tunnel and Traefik to hosted application stacks">
+            <li class="flow-node">
+              <span class="flow-tag">CLIENT</span>
+              <strong>Browser</strong>
+              <span class="flow-meta">HTTPS request</span>
+            </li>
+            <li class="flow-arrow" aria-hidden="true"></li>
+            <li class="flow-node">
+              <span class="flow-tag">EDGE</span>
+              <strong>Cloudflare Tunnel</strong>
+              <span class="flow-meta">Zero open ports</span>
+            </li>
+            <li class="flow-arrow" aria-hidden="true"></li>
+            <li class="flow-node flow-node-accent">
+              <span class="flow-tag">PROXY</span>
+              <strong>Traefik</strong>
+              <span class="flow-meta">TLS &amp; host routing</span>
+            </li>
+            <li class="flow-arrow" aria-hidden="true"></li>
+            <li class="flow-node flow-node-internal">
+              <span class="flow-tag">ISOLATED</span>
+              <strong>Private Networks</strong>
+              <span class="flow-meta">Per-stack segmentation</span>
+            </li>
+            <li class="flow-arrow" aria-hidden="true"></li>
+            <li class="flow-node flow-node-group">
+              <span class="flow-tag">APPLICATION STACKS</span>
+              <div class="flow-subnodes">
+                <div class="flow-subnode">
+                  <strong>Portofolio &amp; Drive</strong>
+                  <span class="flow-meta">Public web &amp; cloud storage</span>
+                </div>
+                <div class="flow-subnode">
+                  <strong>Watchtower</strong>
+                  <span class="flow-meta">Read-only telemetry &amp; probes</span>
+                </div>
+              </div>
+            </li>
+          </ol>
+          <p class="flow-caption">All public traffic terminates at Cloudflare Tunnel and routes internally through Traefik to segmented Docker Compose stacks. Live status and resource usage are tracked in the <strong>Services</strong> tab.</p>
+        </div>
+      </section>
+
+      <section aria-labelledby="storage-tiers-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">DATA PLACEMENT</p><h2 id="storage-tiers-title">Storage tiers</h2></div>
+          <p class="freshness">Physical disk separation</p>
+        </div>
+        <div class="storage-grid">
+          <article class="storage-card">
+            <div class="storage-top">
+              <span class="storage-name">System</span>
+              <strong class="storage-percent number-cell">NVMe · 256 GB</strong>
+            </div>
+            <span class="storage-hardware">Operating system, Docker engine, Compose definitions, and container images.</span>
+            <div class="storage-detail"><span>V-GEN M.2 NVMe</span><span class="storage-free">OS &amp; runtime</span></div>
+          </article>
+          <article class="storage-card">
+            <div class="storage-top">
+              <span class="storage-name">Storage</span>
+              <strong class="storage-percent number-cell">SSD · 2 TB</strong>
+            </div>
+            <span class="storage-hardware">Persistent volumes for active services, databases, and cloud storage files.</span>
+            <div class="storage-detail"><span>Samsung 870 EVO</span><span class="storage-free">App data</span></div>
+          </article>
+          <article class="storage-card">
+            <div class="storage-top">
+              <span class="storage-name">Backup</span>
+              <strong class="storage-percent number-cell">HDD · 1 TB</strong>
+            </div>
+            <span class="storage-hardware">Physically separate drive dedicated to local backups and recovery snapshots.</span>
+            <div class="storage-detail"><span>WD Blue WD10EZEX</span><span class="storage-free">Cold backups</span></div>
+          </article>
+        </div>
+      </section>
+
+      <section aria-labelledby="operations-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">OPERATIONS &amp; SECURITY</p><h2 id="operations-title">How this server is managed</h2></div>
+          <p class="freshness">Solo-maintained homelab</p>
+        </div>
+        <div class="principles-grid">
+          <article class="principle-card">
+            <span class="ops-index" aria-hidden="true">01</span>
+            <div>
+              <strong>Declarative Compose stacks</strong>
+              <p>Every application runs in Docker Compose with explicit memory limits, restart policies, and per-stack network isolation.</p>
+            </div>
+          </article>
+          <article class="principle-card">
+            <span class="ops-index" aria-hidden="true">02</span>
+            <div>
+              <strong>Zero-exposure ingress</strong>
+              <p>No router port forwarding is opened. Inbound requests pass through Cloudflare Tunnel and reverse-proxy rules in Traefik.</p>
+            </div>
+          </article>
+          <article class="principle-card">
+            <span class="ops-index" aria-hidden="true">03</span>
+            <div>
+              <strong>Hardened container baseline</strong>
+              <p>Services apply least-privilege defaults including <code>read_only: true</code>, <code>cap_drop: ALL</code>, <code>no-new-privileges</code>, and <code>pids_limit</code>.</p>
+            </div>
+          </article>
+          <article class="principle-card">
+            <span class="ops-index" aria-hidden="true">04</span>
+            <div>
+              <strong>Decoupled observability</strong>
+              <p>Watchtower runs separately as a lightweight read-only observer—no shell, file manager, or Docker admin controls are exposed.</p>
+            </div>
+          </article>
         </div>
       </section>
     </div>

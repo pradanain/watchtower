@@ -84,7 +84,20 @@ Set `WATCHTOWER_WEBHOOK_URL` only in the deployment `.env` to receive JSON incid
 
 ## Frontend
 
-The frontend remains dependency-free HTML, CSS, and JavaScript because the interface is small and a framework would add build/runtime weight without improving the interaction model. The UI uses three keyboard-accessible tabs—Overview, Services, and Availability—and accessible accordion buttons only for multi-container stacks. It has no animation loop; current metrics poll every eight seconds while availability probes remain server-side.
+The frontend remains dependency-free HTML, CSS, and JavaScript embedded directly into the Go binary (`Watchtower Homelab`). It avoids heavy build chains and client frameworks while delivering a responsive status-page experience in both light and dark themes.
+
+The UI is organized into four keyboard-accessible tabs (with URL hash sync and `hashchange` support) so operational metrics and infrastructure context do not overlap:
+
+- **Overview:** live host summary (CPU, package temperature, memory, uptime/load) with semantic meter bars and session sparklines (24-point lightweight SVG), tiered storage cards showing used/free capacity, and stack health cards surfaced with 30-day uptime and latency.
+- **Services:** single source of truth for live Docker stack status, resource sums, and expandable component cards for multi-container stacks.
+- **Availability:** HTTP/HTTPS endpoint status with HTTP code badges, color-coded latency pills, 24h/7d/30d uptime mini-bars with sample counts, and 30-day incident history.
+- **Architecture:** server-focused showcase covering host profile, encrypted ingress traffic flow, physical storage tiers (NVMe / SATA SSD / HDD), and operational/hardening practices—without exposing internal network names, container IDs, or private services.
+
+Additional UX details:
+
+- **Theme switcher:** `Auto / Dark / Light` toggle placed in the tab bar (persisted in `localStorage`) respecting OS preferences by default.
+- **Smart polling:** eight-second polling with a manual refresh button, automatic pause while the browser tab is hidden (`document.visibilityState`), skeleton placeholders on initial load, and explicit stale/unavailable states when an API endpoint fails.
+- **Accessibility & motion:** semantic landmarks, `aria-*` tab/accordion wiring, WCAG AA text contrast, `:focus-visible` outlines, and full `prefers-reduced-motion` support.
 
 ## Development and validation
 

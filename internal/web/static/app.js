@@ -2,6 +2,14 @@
 
 const POLL_MS = 8000;
 const PARTIAL_24H_MIN_SECONDS = 60 * 60;
+const MAX_SPARKLINE_POINTS = 24;
+const THEME_KEY = "watchtower-theme";
+const THEME_ORDER = ["system", "dark", "light"];
+const THEME_META = {
+  system: { icon: "◐", label: "Auto", title: "Theme: System" },
+  dark: { icon: "☾", label: "Dark", title: "Theme: Dark" },
+  light: { icon: "☀", label: "Light", title: "Theme: Light" }
+};
 const CRITICAL_STACKS = new Set(["Drive", "Portofolio", "Watchtower"]);
 const allowedStates = new Set([
   "operational", "attention", "unavailable", "running", "healthy",
@@ -15,7 +23,13 @@ let currentStacks = [];
 let currentAvailability = [];
 let snapshotAvailable = false;
 let availabilityAvailable = false;
+let hasSnapshotEver = false;
+let hasAvailabilityEver = false;
+let lastSnapshotAt = null;
+let lastAvailabilityAt = null;
+let isRefreshing = false;
 const expandedStacks = new Set();
+const sparklineHistory = { cpu: [], temperature: [] };
 
 function stateClass(value) {
   const normalized = String(value || "neutral").toLowerCase();
@@ -74,13 +88,19 @@ function statusDot(state) {
   return dot;
 }
 
-function appendStatus(cell, label, state) {
+function appendStatus(cell, label, state, httpCode = null) {
   const status = document.createElement("span");
   status.className = "status-cell";
   status.append(statusDot(state));
   const copy = document.createElement("span");
   copy.textContent = label;
   status.append(copy);
+  if (typeof httpCode === "number") {
+    const code = document.createElement("span");
+    code.className = "http-code";
+    code.textContent = String(httpCode);
+    status.append(code);
+  }
   cell.append(status);
 }
 
@@ -109,18 +129,89 @@ function renderOverall() {
   text("overall-message", message);
 }
 
+function setMeter(id, percent, state) {
+  const node = byId(id);
+  if (!node) return;
+  const clamped = typeof percent === "number" && Number.isFinite(percent)
+    ? Math.max(0, Math.min(100, percent))
+    : 0;
+  node.style.width = `${clamped.toFixed(1)}%`;
+  node.className = stateClass(state);
+}
+
+function usageState(percent) {
+  if (typeof percent !== "number" || !Number.isFinite(percent)) return "neutral";
+  if (percent >= 90) return "critical";
+  if (percent >= 75) return "hot";
+  if (percent >= 55) return "warm";
+  return "good";
+}
+
+function latencyState(ms) {
+  if (typeof ms !== "number" || !Number.isFinite(ms)) return "neutral";
+  if (ms >= 800) return "critical";
+  if (ms >= 350) return "warm";
+  return "good";
+}
+
+function pushSparkline(key, value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return;
+  const series = sparklineHistory[key];
+  series.push(value);
+  if (series.length > MAX_SPARKLINE_POINTS) series.shift();
+}
+
+function renderSparkline(id, values, state, bounds = null) {
+  const svg = byId(id);
+  if (!svg) return;
+  svg.replaceChildren();
+  if (!values || values.length < 2) return;
+  const width = 64;
+  const height = 20;
+  const pad = 2;
+  const minVal = bounds ? bounds.min : Math.min(...values);
+  const maxVal = bounds ? bounds.max : Math.max(...values);
+  const span = Math.max(maxVal - minVal, 1);
+  const stepX = (width - pad * 2) / (values.length - 1);
+  const points = values.map((val, idx) => {
+    const x = pad + idx * stepX;
+    const norm = Math.max(0, Math.min(1, (val - minVal) / span));
+    const y = height - pad - norm * (height - pad * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+  line.setAttribute("points", points.join(" "));
+  line.setAttribute("fill", "none");
+  line.setAttribute("class", `sparkline-stroke ${stateClass(state)}`);
+  svg.append(line);
+}
+
 function renderSystem(system) {
   const cpuSpec = system.cpu_cores > 0 && system.cpu_threads > 0 ? `${system.cpu_cores}C / ${system.cpu_threads}T` : "Core topology unavailable";
+  const cpuState = usageState(system.cpu_percent);
   text("cpu-value", formatPercent(system.cpu_percent));
   text("cpu-detail", `${system.cpu_model || "CPU identity unavailable"} · ${cpuSpec}`);
+  setMeter("cpu-meter", system.cpu_percent, cpuState);
+  pushSparkline("cpu", system.cpu_percent);
+  renderSparkline("cpu-sparkline", sparklineHistory.cpu, cpuState, { min: 0, max: Math.max(25, ...sparklineHistory.cpu) });
+
   text("temperature-value", formatTemp(system.cpu_temperature_c));
   const thermal = system.cpu_thermal_state || "Unavailable";
   const thermalNode = byId("temperature-state");
   thermalNode.textContent = thermal;
   thermalNode.className = `thermal-state ${stateClass(thermal)}`;
+  const tempPercent = typeof system.cpu_temperature_c === "number" && Number.isFinite(system.cpu_temperature_c)
+    ? ((system.cpu_temperature_c - 20) / 75) * 100
+    : 0;
+  setMeter("temperature-meter", tempPercent, thermal);
+  pushSparkline("temperature", system.cpu_temperature_c);
+  renderSparkline("temperature-sparkline", sparklineHistory.temperature, thermal);
+
   text("memory-value", formatPercent(system.memory?.percent));
   const memoryType = system.memory_type || "Memory type unavailable";
   text("memory-detail", `${formatBytes(system.memory?.used_bytes)} / ${formatBytes(system.memory?.total_bytes)} · ${memoryType}`);
+  setMeter("memory-meter", system.memory?.percent, usageState(system.memory?.percent));
+
   text("uptime-value", formatDuration(system.uptime_seconds));
   const load = system.load_average || {};
   text("load-value", `Load ${Number(load.one || 0).toFixed(2)} · ${Number(load.five || 0).toFixed(2)} · ${Number(load.fifteen || 0).toFixed(2)}`);
@@ -150,7 +241,15 @@ function renderStorage(items) {
     progress.setAttribute("aria-label", `${item.name}: ${formatPercent(item.percent)} used`);
     const detail = document.createElement("div");
     detail.className = "storage-detail";
-    detail.textContent = `${formatBytes(item.used_bytes)} / ${formatBytes(item.total_bytes)}`;
+    const usedSpan = document.createElement("span");
+    usedSpan.textContent = `${formatBytes(item.used_bytes)} / ${formatBytes(item.total_bytes)}`;
+    detail.append(usedSpan);
+    if (typeof item.total_bytes === "number" && typeof item.used_bytes === "number" && item.total_bytes >= item.used_bytes) {
+      const freeSpan = document.createElement("span");
+      freeSpan.className = "storage-free";
+      freeSpan.textContent = `${formatBytes(item.total_bytes - item.used_bytes)} free`;
+      detail.append(freeSpan);
+    }
     card.append(top, hardware, progress, detail);
     grid.append(card);
   }
@@ -259,13 +358,34 @@ function renderStackSummary() {
   summary.replaceChildren();
   for (const name of CRITICAL_STACKS) {
     const stack = currentStacks.find((item) => item.name === name);
+    const endpoint = endpointForStack(name);
     const item = document.createElement("article");
     item.className = "stack-summary-item";
+    const meta = document.createElement("div");
+    meta.className = "stack-summary-meta";
     const label = document.createElement("strong");
     label.textContent = name;
+    meta.append(label);
+    const parts = [];
+    if (typeof endpoint?.latency_ms === "number" && Number.isFinite(endpoint.latency_ms)) {
+      parts.push(`${endpoint.latency_ms} ms`);
+    }
+    const uptime30d = endpoint?.uptime_30d;
+    const has30d = Boolean(uptime30d?.complete) && typeof uptime30d?.percent === "number" && Number.isFinite(uptime30d.percent);
+    if (has30d) {
+      parts.push(`${formatUptimePercent(uptime30d.percent)} 30d`);
+    } else if (typeof endpoint?.uptime_24h?.percent === "number" && Number.isFinite(endpoint.uptime_24h.percent) && endpoint.uptime_24h.observed_seconds >= PARTIAL_24H_MIN_SECONDS) {
+      parts.push(`${formatUptimePercent(endpoint.uptime_24h.percent)} 24h`);
+    }
+    if (parts.length > 0) {
+      const stats = document.createElement("span");
+      stats.className = "stack-summary-stats number-cell";
+      stats.textContent = parts.join(" · ");
+      meta.append(stats);
+    }
     const state = document.createElement("span");
-    appendStatus(state, stack?.status || "Unavailable", stack?.status || "Unavailable");
-    item.append(label, state);
+    appendStatus(state, stack?.status || (hasSnapshotEver ? "Unavailable" : "Pending"), stack?.status || "Unavailable");
+    item.append(meta, state);
     summary.append(item);
   }
 }
@@ -273,16 +393,36 @@ function renderStackSummary() {
 function uptimeCell(windowData, windowName) {
   const cell = setCellLabel(document.createElement("td"), windowName);
   cell.classList.add("uptime-cell", "number-cell");
-  const value = document.createElement("span");
+  const stack = document.createElement("div");
+  stack.className = "uptime-stack";
   const observed = Number(windowData?.observed_seconds || 0);
   const showPartial24H = windowName === "24h" && observed >= PARTIAL_24H_MIN_SECONDS;
-  value.textContent = windowData?.complete || showPartial24H ? formatUptimePercent(windowData?.percent) : "Collecting";
-  cell.append(value);
+  const hasPercent = Boolean(windowData?.complete || showPartial24H) && typeof windowData?.percent === "number" && Number.isFinite(windowData.percent);
+  const value = document.createElement("span");
+  value.textContent = hasPercent ? formatUptimePercent(windowData.percent) : "Collecting";
+  stack.append(value);
+  if (hasPercent) {
+    const bar = document.createElement("span");
+    bar.className = "uptime-bar";
+    bar.setAttribute("aria-hidden", "true");
+    const fill = document.createElement("i");
+    const pct = Math.max(0, Math.min(100, windowData.percent));
+    fill.style.width = `${pct.toFixed(2)}%`;
+    fill.className = pct >= 99.5 ? "good" : pct >= 95 ? "warm" : "critical";
+    bar.append(fill);
+    stack.append(bar);
+  }
+  const samples = Number(windowData?.samples || 0);
   if (!windowData?.complete && observed > 0) {
     const coverage = document.createElement("small");
     coverage.textContent = `${formatDuration(observed)} observed`;
-    cell.append(coverage);
+    stack.append(coverage);
+  } else if (samples > 0) {
+    const checks = document.createElement("small");
+    checks.textContent = `${samples.toLocaleString()} checks`;
+    stack.append(checks);
   }
+  cell.append(stack);
   return cell;
 }
 
@@ -296,11 +436,18 @@ function renderAvailability(snapshot) {
     name.classList.add("service-name");
     name.textContent = target.name;
     const status = setCellLabel(document.createElement("td"), "Status");
-    appendStatus(status, target.status, target.status);
-    if (target.status_code !== null) status.title = `Latest HTTP status: ${target.status_code}`;
+    appendStatus(status, target.status, target.status, target.status_code);
+    if (target.last_probe_at) status.title = `Last probe: ${formatDate(target.last_probe_at)}`;
     const latency = setCellLabel(document.createElement("td"), "Latency");
     latency.classList.add("number-cell");
-    latency.textContent = typeof target.latency_ms === "number" ? `${target.latency_ms} ms` : "—";
+    if (typeof target.latency_ms === "number") {
+      const pill = document.createElement("span");
+      pill.className = `latency-pill ${latencyState(target.latency_ms)}`;
+      pill.textContent = `${target.latency_ms} ms`;
+      latency.append(pill);
+    } else {
+      latency.textContent = "—";
+    }
     row.append(name, status, latency, uptimeCell(target.uptime_24h, "24h"), uptimeCell(target.uptime_7d, "7d"), uptimeCell(target.uptime_30d, "30d"));
     body.append(row);
   }
@@ -375,9 +522,46 @@ function configureTabs() {
       activateTab(tabs[next]);
     });
   });
-  const requested = location.hash.slice(1);
-  const initial = tabs.find((tab) => tab.dataset.tab === requested);
-  if (initial) activateTab(initial, false);
+  const syncFromHash = () => {
+    const requested = location.hash.slice(1);
+    const matched = tabs.find((tab) => tab.dataset.tab === requested);
+    if (matched) activateTab(matched, false);
+  };
+  syncFromHash();
+  window.addEventListener("hashchange", syncFromHash);
+}
+
+function applyTheme(mode) {
+  const normalized = THEME_META[mode] ? mode : "system";
+  if (normalized === "system") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", normalized);
+  const meta = THEME_META[normalized];
+  const button = byId("theme-toggle");
+  if (button) {
+    button.title = meta.title;
+    button.setAttribute("aria-label", `Color theme: ${meta.label}. Click to switch`);
+  }
+  const icon = byId("theme-icon");
+  if (icon) icon.textContent = meta.icon;
+  const label = byId("theme-label");
+  if (label) label.textContent = meta.label;
+}
+
+function configureTheme() {
+  let current = "system";
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (THEME_META[saved]) current = saved;
+  } catch { /* ignore storage errors */ }
+  applyTheme(current);
+  const button = byId("theme-toggle");
+  if (!button) return;
+  button.addEventListener("click", () => {
+    const nextIndex = (THEME_ORDER.indexOf(current) + 1) % THEME_ORDER.length;
+    current = THEME_ORDER[nextIndex];
+    try { localStorage.setItem(THEME_KEY, current); } catch { /* ignore */ }
+    applyTheme(current);
+  });
 }
 
 async function fetchJSON(path) {
@@ -386,22 +570,96 @@ async function fetchJSON(path) {
   return response.json();
 }
 
-async function refresh() {
-  const results = await Promise.allSettled([fetchJSON("/api/snapshot"), fetchJSON("/api/availability")]);
-  snapshotAvailable = results[0].status === "fulfilled";
-  availabilityAvailable = results[1].status === "fulfilled";
-  if (results[0].status === "fulfilled") {
-    const snapshot = results[0].value;
-    renderSystem(snapshot.system);
-    renderStorage(snapshot.storage);
-    renderStacks(snapshot.stacks);
-    const updated = new Date();
-    text("freshness", `Updated ${updated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`);
-  }
-  if (results[1].status === "fulfilled") renderAvailability(results[1].value);
-  renderOverall();
+function renderTableMessage(bodyID, colspan, message) {
+  const body = byId(bodyID);
+  if (!body) return;
+  body.replaceChildren();
+  const row = document.createElement("tr");
+  const cell = document.createElement("td");
+  cell.colSpan = colspan;
+  cell.className = "empty-row";
+  cell.textContent = message;
+  row.append(cell);
+  body.append(row);
 }
 
+function renderSnapshotError() {
+  if (hasSnapshotEver) {
+    const freshness = byId("freshness");
+    freshness.classList.add("is-stale");
+    freshness.textContent = `Stale · last updated ${lastSnapshotAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+    return;
+  }
+  const freshness = byId("freshness");
+  freshness.classList.add("is-stale");
+  freshness.textContent = "Snapshot unavailable";
+  const storageGrid = byId("storage-grid");
+  storageGrid.replaceChildren();
+  const empty = document.createElement("div");
+  empty.className = "empty-panel";
+  empty.textContent = "Storage telemetry unavailable";
+  storageGrid.append(empty);
+  renderStackSummary();
+  renderTableMessage("stacks-body", 5, "Stack metrics unavailable");
+}
+
+function renderAvailabilityError() {
+  const freshness = byId("availability-freshness");
+  freshness.classList.add("is-stale");
+  if (hasAvailabilityEver) {
+    freshness.textContent = `Stale · last probe ${lastAvailabilityAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+    return;
+  }
+  freshness.textContent = "Probe data unavailable";
+  renderTableMessage("availability-body", 6, "Availability probe data unavailable");
+  renderTableMessage("incidents-body", 4, "Incident history unavailable");
+}
+
+async function refresh(manual = false) {
+  if (isRefreshing) return;
+  isRefreshing = true;
+  const button = byId("refresh-button");
+  if (button && manual) button.classList.add("spinning");
+  try {
+    const results = await Promise.allSettled([fetchJSON("/api/snapshot"), fetchJSON("/api/availability")]);
+    snapshotAvailable = results[0].status === "fulfilled";
+    availabilityAvailable = results[1].status === "fulfilled";
+    if (snapshotAvailable) {
+      hasSnapshotEver = true;
+      lastSnapshotAt = new Date();
+      const snapshot = results[0].value;
+      renderSystem(snapshot.system);
+      renderStorage(snapshot.storage);
+      renderStacks(snapshot.stacks);
+      const freshness = byId("freshness");
+      freshness.classList.remove("is-stale");
+      freshness.textContent = `Updated ${lastSnapshotAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+    } else {
+      renderSnapshotError();
+    }
+    if (availabilityAvailable) {
+      hasAvailabilityEver = true;
+      lastAvailabilityAt = new Date();
+      byId("availability-freshness").classList.remove("is-stale");
+      renderAvailability(results[1].value);
+    } else {
+      renderAvailabilityError();
+    }
+    renderOverall();
+  } finally {
+    isRefreshing = false;
+    if (button) window.setTimeout(() => button.classList.remove("spinning"), 320);
+  }
+}
+
+configureTheme();
 configureTabs();
+const refreshButton = byId("refresh-button");
+if (refreshButton) refreshButton.addEventListener("click", () => refresh(true));
 refresh();
-window.setInterval(refresh, POLL_MS);
+window.setInterval(() => {
+  if (!document.hidden) refresh();
+}, POLL_MS);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) refresh();
+});
